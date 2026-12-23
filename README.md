@@ -117,6 +117,11 @@ more than 5 ults, ...) are rejected with an explanation and exit code 2.
 pytest
 ```
 
+## License
+
+My code is under the [MIT License](LICENSE). That doesn't cover the Valorant art or the match data,
+which belong to the sources below.
+
 ## Acknowledgments
 
 - Match, round, buy and ultimate data, plus the economy and ultimates summary
