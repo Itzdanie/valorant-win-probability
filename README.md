@@ -1,8 +1,19 @@
-# ECEN4293-Final-Project
-Valorant Map Win-Probability Engine
+# Valorant win-probability engine
 
-Final project for ECEN 4293, Numerical Methods for Python, Oklahoma State University.
+[![CI](https://github.com/Itzdanie/valorant-win-probability/actions/workflows/ci.yml/badge.svg)](https://github.com/Itzdanie/valorant-win-probability/actions/workflows/ci.yml)
 
+Your team is down 5-7 at half. What are the odds you still win the map? This works that out from the
+score, side, economy and ultimates, using a command line tool or a small web app.
+
+This was my solo final project for ECEN 4293 (Numerical Methods) at Oklahoma State, fall 2026.
+
+There are three versions of the model. Tier 1 only knows the score and side. Tier 2 adds buy types
+and loss streaks. Tier 3 simulates credits, agents and ultimates too.
+
+The match is a Markov chain, solved with LU decomposition and Gauss-Seidel written from scratch in
+NumPy. A separate Monte Carlo simulator lands within 2 points of that exact answer. The round model
+is a logistic regression fitted with Newton's method on 22,861 pro rounds, and it gets within 0.5
+points of a published win rate (85.3% against 85.8%).
 
 ## Setup
 
@@ -82,7 +93,7 @@ After `pip install -e ".[dev]"` the `winprob` command is available (or use `pyth
 winprob predict --score 5-7                      # pistol round next, so no buy types needed
 winprob predict --score 6-5 --buy-a "Full buy" --buy-b Eco --streak-b 1 --compare
 winprob predict --tier 1 --score 5-7             # score and side only; ignores the economy
-winprob predict --tier 3 --score 5-5 --bank-a 19000 --bank-b 19000     --agents-a chamber,sova,neon,jett,omen --ready-a chamber --map haven
+winprob predict --tier 3 --score 5-5 --bank-a 19000 --bank-b 19000 --agents-a chamber,sova,neon,jett,omen --ready-a chamber --map haven
 
 # round-win rate team A needs to reach a target win probability (bisection or secant)
 winprob solve --score 3-8 --target 0.5 --method secant
@@ -116,5 +127,4 @@ pytest
 - Valorant and all of its art, including the agent and map images used in
   the app and the presentation, are the property of Riot Games. This project
   isn't endorsed by or affiliated with Riot Games.
-- I wrote this README with AI and reviewed it, but it may still contain mistakes. 
-  Don't assume everything in it is correct.
+- I wrote this README with AI help and reviewed it.
