@@ -68,6 +68,8 @@ def validate_playouts(n: int) -> None:
 
 
 def validate_bank(name: str, bank: float) -> None:
+    if math.isnan(bank):
+        raise InvalidStateError(f"{name} must be a number of credits, got {bank}")
     if bank < 0:
         raise InvalidStateError(f"{name} can't be negative, got {bank}")
     if bank > TEAM_CREDIT_CAP:

@@ -63,3 +63,13 @@ def test_simulators_refuse_an_endless_overtime_but_still_answer_a_map_that_ends(
 )
 def test_monte_carlo_needs_at_least_one_playout(capsys, state, n):
     assert "n (Monte Carlo playouts) must be at least 1" in rejected(capsys, "predict", *state, "--n", n)
+
+
+# --- Tier 3 credits and agents ----------------------------------------------------
+
+
+@pytest.mark.parametrize("team", ["a", "b"])
+def test_credits_that_are_not_a_number_are_rejected(capsys, team):
+    banks = {"a": "19000", "b": "19000", team: "nan"}
+    err = rejected(capsys, "predict", "--tier", "3", "--score", "5-5", "--bank-a", banks["a"], "--bank-b", banks["b"], "--n", "50")
+    assert f"bank_{team} must be a number" in err
