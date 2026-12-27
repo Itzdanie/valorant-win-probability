@@ -40,6 +40,12 @@ def load_match_rounds(rounds: pd.DataFrame, match_id: str) -> pd.DataFrame:
         m = m.iloc[: int(np.argmax(unknown.to_numpy()))]
     if m.empty:
         raise ValueError(f"match {match_id!r} has no rounds with a recorded winner")
+    # a gap, a repeat or an unknown winner would make every later score wrong
+    for expected, (rnd, winner) in enumerate(zip(m["round"], m["winner"]), start=1):
+        if rnd != expected:
+            raise ValueError(f"match {match_id!r}: round {rnd} is where round {expected} should be in the rounds file")
+        if winner not in _team_names(m):
+            raise ValueError(f"match {match_id!r}: round {rnd} was won by {winner!r}, not one of {_team_names(m)}")
     return m.reset_index(drop=True)
 
 

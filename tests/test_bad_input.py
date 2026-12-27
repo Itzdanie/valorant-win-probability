@@ -148,3 +148,17 @@ def test_step_through_names_missing_columns():
 
 def test_a_folder_given_as_a_csv_is_explained(capsys, tmp_path):
     assert "Is a directory" in rejected(capsys, "match", "vlr-fx-1", "--rounds", str(tmp_path))
+
+
+def test_match_rows_that_would_give_a_wrong_score_are_rejected():
+    rounds = load_rounds(ROUNDS_CSV)
+    good = load_match_rounds(rounds, "vlr-fx-1")
+    # a winner that is neither team used to count as a round for team B
+    typo = good.copy()
+    typo.loc[4, "winner"] = "TeamZ"
+    with pytest.raises(ValueError, match="round 5 was won by 'TeamZ'"):
+        load_match_rounds(typo, "vlr-fx-1")
+    with pytest.raises(ValueError, match="round 5 is where round 4 should be"):
+        load_match_rounds(good.drop(index=3), "vlr-fx-1")
+    with pytest.raises(ValueError, match="round 6 is where round 7 should be"):
+        load_match_rounds(good.loc[[*range(7), *range(5, 20)]], "vlr-fx-1")
