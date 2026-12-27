@@ -10,11 +10,11 @@ from winprob.economy.constants import (
 from winprob.tier1.exact import solve_linear_system
 from winprob.tier1.states import side_for_team_a
 from winprob.tier3 import simulate_win_probability
-from winprob.tier3.economy_sim import apply_round_income, decide_spend, draw_survivors
+from winprob.tier3.buy_defaults import BUY_HABITS, LOADOUT_CURVE
+from winprob.tier3.economy_sim import apply_round_income, buy_phase, draw_buy, draw_survivors, loadout_bands
 from winprob.tier3.monte_carlo import _a_is_atk, _no_future_value_in_saving, _sigmoid
 from winprob.tier3.regression_defaults import (
     BASE_INTERCEPT,
-    DELTA_LOADOUT_COEF,
     HALF2_COEF,
     MAP_EFFECTS,
     POOL_AVERAGE_MAP_EFFECT,
@@ -71,15 +71,13 @@ def test_clinched_states_are_exact_without_simulating():
 # --- economy effect, isolated from the multi-round attacker-swap confound --
 
 
-def test_a_bigger_loadout_edge_increases_the_attackers_win_probability():
-    # Checked in isolation (one round's logit), not a full map simulation,
-    # since over a whole map team A's side flips at round 13 and a tied
-    # score like 5-5 can show A *disadvantaged* even with better economy
-    # that round - verified this matches Tier 1's own model at (5,5) with
-    # p_atk > 0.5 (same attacker-favored effect), not a bug.
-    logit_even = INTERCEPT + DELTA_LOADOUT_COEF * 0.0
-    logit_a_rich = INTERCEPT + DELTA_LOADOUT_COEF * 9.0  # A (attacking) has a 9000-credit edge
-    assert _sigmoid(logit_a_rich) > _sigmoid(logit_even)
+def test_more_gear_always_helps_and_the_first_guns_help_most():
+    # Checked on the curve itself, not a full map simulation, where the side
+    # swap can hide it.
+    worth = loadout_bands(np.array([0.0, 5000.0, 10000.0, 15000.0, 20000.0])) @ np.array(LOADOUT_CURVE)
+    gains = np.diff(worth)
+    assert (gains > 0).all()
+    assert gains[0] > 3 * gains[-1]
 
 
 def test_ult_boost_sensitivity_sweep_is_monotonic():
@@ -92,29 +90,41 @@ def test_ult_boost_sensitivity_sweep_is_monotonic():
     assert all(b > a for a, b in zip(probs, probs[1:]))
 
 
-def test_forced_eco_after_a_lost_full_buy_duel_gives_a_real_edge():
-    # Both teams spend everything on a contested full buy; A wins. B should
-    # go into a genuine eco next round (not a half-measure draw it can't
-    # really afford), giving A a real loadout edge - this is the exact
-    # swing-round dynamic the bank-conditioned spend decision fixes.
+def _buys(bank, survivors, total, last=False, n=20_000):
+    phase = buy_phase(np.full(n, total), np.full(n, last))
+    return draw_buy(np.random.default_rng(0), np.array(BUY_HABITS, dtype=float),
+                    np.full(n, float(bank)), np.full(n, survivors), phase)
+
+
+def test_the_pistol_loser_saves_in_round_two():
+    # real teams: over 90% hold under 5000 of gear and spend ~3000 of their ~10,400
+    spent, loadout = _buys(10_400, 0, total=1)
+    assert (loadout < 5000).mean() > 0.85
+    assert spent.mean() < 4000
+
+
+def test_a_wiped_team_saves_on_13k_but_not_when_saving_is_pointless():
+    _, ordinary = _buys(13_500, 0, total=7)
+    _, last_chance = _buys(13_500, 0, total=11, last=True)
+    assert (ordinary < 5000).mean() > 0.6
+    assert (last_chance < 5000).mean() < 0.05
+
+
+def test_simulated_rounds_match_how_often_the_last_winner_really_wins_again():
+    # Real 2026 rounds: 87.6% in round 2, 49.8% in round 3.
+    # P(win map) can't show this, so play single rounds from the simulator's own parts.
+    curve = np.array(LOADOUT_CURVE)
     rng = np.random.default_rng(0)
-    n = 20_000
-    bank_a = np.full(n, 20000.0)
-    bank_b = np.full(n, 20000.0)
-    spend_a = decide_spend(bank_a)
-    spend_b = decide_spend(bank_b)
-    a_wins = np.ones(n, dtype=bool)
-
-    bank_a_next = apply_round_income(bank_a - spend_a, a_wins, np.zeros(n, dtype=np.int64), rng)
-    bank_b_next = apply_round_income(bank_b - spend_b, ~a_wins, np.ones(n, dtype=np.int64), rng)
-    survivors_a = draw_survivors(rng, a_wins)
-    survivors_b = draw_survivors(rng, ~a_wins)
-
-    eff_a = decide_spend(bank_a_next) + survivors_a * 3000
-    eff_b = decide_spend(bank_b_next) + survivors_b * 3000
-    delta_loadout = ((eff_a - eff_b) / 1000.0).mean()
-
-    assert delta_loadout > 5.0  # a real, large edge - not the ~1.8 the old history-based draw gave
+    n = 40_000
+    won = np.ones(n, dtype=bool)
+    winner_bank = apply_round_income(np.zeros(n), won, np.zeros(n, dtype=np.int64), rng)
+    loser_bank = apply_round_income(np.zeros(n), ~won, np.ones(n, dtype=np.int64), rng)
+    habits = np.array(BUY_HABITS, dtype=float)
+    phase = buy_phase(np.full(n, 1), np.zeros(n, dtype=bool))
+    _, winner_gear = draw_buy(rng, habits, winner_bank, draw_survivors(rng, won), phase)
+    _, loser_gear = draw_buy(rng, habits, loser_bank, draw_survivors(rng, ~won), phase)
+    again = _sigmoid((loadout_bands(winner_gear) - loadout_bands(loser_gear)) @ curve).mean()
+    assert again == pytest.approx(0.876, abs=0.03)
 
 
 def test_a_is_atk_matches_tier1_side_rule():
@@ -207,19 +217,12 @@ def test_no_future_value_in_saving_is_false_for_an_ordinary_round():
     assert not _no_future_value_in_saving(np.array([6]), np.array([4]), np.array([10]))[0]
 
 
-def test_force_overrides_eco_to_spend_the_full_bank():
-    bank = np.array([2500.0])
-    assert decide_spend(bank, np.array([False]))[0] == pytest.approx(2228.0)  # normal eco
-    assert decide_spend(bank, np.array([True]))[0] == pytest.approx(2500.0)  # forced: spend it all
-
-
-def test_decide_spend_is_driven_by_bank_not_history():
-    # a broke team spends like a real eco, not a half-measure draw from history
-    assert decide_spend(np.array([3278.0]))[0] == pytest.approx(2228.0)
-    # a rich team spends like a real full buy
-    assert decide_spend(np.array([20000.0]))[0] == pytest.approx(19020.0)
-    # spend is capped by bank even within a bucket
-    assert decide_spend(np.array([6000.0]))[0] == pytest.approx(6000.0)  # Semi-eco bucket (7232) > bank
+def test_a_team_never_spends_more_than_it_has():
+    for bank in (0, 3000, 9000, 14_000, 22_000, 45_000):
+        for survivors in range(6):
+            for total in (1, 2, 7, 11):
+                spent, _ = _buys(bank, survivors, total, n=500)
+                assert (spent <= bank).all() and (spent >= 0).all()
 
 
 def test_draw_survivors_matches_real_win_loss_distributions():
@@ -341,7 +344,9 @@ def test_a_team_can_afford_a_full_buy_after_a_couple_of_wins():
     won = np.ones(n, dtype=bool)
     for _ in range(2):  # pistol credits spent, then two straight wins
         bank = apply_round_income(bank, won, np.zeros(n, dtype=np.int64), rng)
-    assert (decide_spend(bank) > 15_000).mean() > 0.95  # a Full buy, not stuck on an eco
+    phase = buy_phase(np.full(n, 7), np.zeros(n, dtype=bool))
+    _, loadout = draw_buy(rng, np.array(BUY_HABITS, dtype=float), bank, np.zeros(n, dtype=np.int64), phase)
+    assert (loadout > 15_000).mean() > 0.95  # a Full buy, not stuck on an eco
 
 
 def test_pistol_round_starts_with_the_real_team_total():
@@ -355,26 +360,43 @@ def test_simulated_attacker_loadout_edge_matches_the_real_data_not_a_built_in_bi
     # fitted intercept, a double count - so the plant bonus is left out of income.
     from winprob.tier3 import monte_carlo as mc
 
-    seen = {"total": None, "gaps": []}
-    real_a_is_atk, real_sigmoid = mc._a_is_atk, mc._sigmoid
+    seen, real = [], mc.loadout_bands
+    sides, real_side = [], mc._a_is_atk
 
-    def spy_a_is_atk(total, started):
-        seen["total"] = total.copy()
-        return real_a_is_atk(total, started)
+    def spy_bands(loadout):
+        seen.append(loadout.copy())
+        return real(loadout)
 
-    def spy_sigmoid(z):
-        total = seen["total"]
-        half2 = (total >= 12).astype(float)
-        gap = (z - BASE_INTERCEPT - MAP_EFFECTS["haven"] - HALF2_COEF * half2) / DELTA_LOADOUT_COEF
-        keep = (total + 1 <= 24) & ~np.isin(total + 1, (1, 13))  # gun rounds, regulation
-        seen["gaps"].append(gap[keep])
-        return real_sigmoid(z)
+    def spy_side(total, started):
+        sides.append((total.copy(), real_side(total, started)))
+        return sides[-1][1]
 
-    monkeypatch.setattr(mc, "_a_is_atk", spy_a_is_atk)
-    monkeypatch.setattr(mc, "_sigmoid", spy_sigmoid)
+    monkeypatch.setattr(mc, "loadout_bands", spy_bands)
+    monkeypatch.setattr(mc, "_a_is_atk", spy_side)
     simulate_win_probability(
         score_a=0, score_b=0, bank_a=0, bank_b=0, ults_a=0, ults_b=0, streak_a=0, streak_b=0,
         n=6000, rng=np.random.default_rng(0), ult_boost_scale=0.0, map_name="haven",
     )
-    mean_gap_thousands = np.concatenate(seen["gaps"]).mean()
+    gaps = []
+    for (total, a_atk), a, b in zip(sides, seen[::2], seen[1::2]):  # team A's gear, then team B's
+        keep = (total + 1 <= 24) & ~np.isin(total + 1, (1, 13))  # gun rounds, regulation
+        gaps.append(np.where(a_atk, a - b, b - a)[keep] / 1000.0)
+    mean_gap_thousands = np.concatenate(gaps).mean()
     assert abs(mean_gap_thousands) < 0.6  # real: 0.13-0.34; with the plant bonus: ~1.8
+
+
+def test_survivors_gear_is_not_stacked_on_top_of_a_full_buy():
+    # real loadouts almost never pass ~27k; stacking once made them 34k
+    for survivors in range(6):
+        spent, loadout = _buys(30_000, survivors, total=7)
+        assert loadout.max() < 22_000
+    assert spent.mean() < 12_000  # five players already armed only top up
+
+
+def test_11_6_lead_is_not_undone_by_one_lost_round():
+    # Just lost a round and low on money, but needs 2 of the next 7. An even
+    # 50/50 team wins this 96% of the time; stacked gear made it 83%.
+    p, _, _ = simulate_win_probability(
+        11, 6, 16000, 20000, 0, 0, 1, 0, 20_000, np.random.default_rng(0), 0, 2, "atk"
+    )
+    assert p > 0.88

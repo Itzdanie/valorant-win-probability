@@ -12,8 +12,8 @@ comes from data/raw/rounds_combined.csv:
 - loss streaks replayed from the round winners, capped at 3; a pistol loss
   sets the streak to 1
 Ults are left out: the ult export has only one team's rows for this match.
-Result on 2026-11-29 (N = 100,000, seed 0): Tier 1 0.086% at 1-11 and 0.53%
-at 6-12; Tier 3 3.8% at 6-12 (95% CI 3.7-3.9%).
+Result on 2026-12-27 (N = 100,000, seed 0): Tier 1 0.086% at 1-11 and 0.53%
+at 6-12; Tier 3 1.4% at 6-12 (95% CI 1.4-1.5%).
 """
 
 import pandas as pd

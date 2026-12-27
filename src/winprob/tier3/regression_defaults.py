@@ -3,8 +3,8 @@ so Tier 3 doesn't need to refit on every run (same pattern as Tier 2's
 ``economy_data`` module).
 
 From ``feature/logistic-regression``'s real-data fit (22,861 rounds,
-league + international tier): delta_loadout (per 1000 credits of attacker
-advantage) and half2 are map-independent. BASE_INTERCEPT is the raw fitted
+league + international tier): half2 is map-independent. What gear is worth
+is fitted separately, as a curve (``buy_defaults.LOADOUT_CURVE``). BASE_INTERCEPT is the raw fitted
 intercept relative to "abyss", the reference map that fit dropped - which
 turned out to be the single most attacker-favored map of the 12 in the
 pool. MAP_EFFECTS gives every map's effect relative to that same abyss
@@ -23,7 +23,6 @@ from __future__ import annotations
 import math
 
 BASE_INTERCEPT = 0.1279033760495436
-DELTA_LOADOUT_COEF = 0.1046087895064958  # per 1000 credits of attacker loadout advantage
 HALF2_COEF = 0.008768207764801673
 
 # Each map's effect relative to abyss (the fit's reference level, 0.0 here).

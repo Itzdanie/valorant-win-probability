@@ -8,7 +8,8 @@ score, side, economy and ultimates, using a command line tool or a small web app
 This was my solo final project for ECEN 4293 (Numerical Methods) at Oklahoma State, fall 2026.
 
 There are three versions of the model. Tier 1 only knows the score and side. Tier 2 adds buy types
-and loss streaks. Tier 3 simulates credits, agents and ultimates too.
+and loss streaks. Tier 3 simulates credits, agents and ultimates too, with teams saving and buying
+the way pro teams did with the same credits, survivors and kind of round.
 
 The match is a Markov chain, solved with LU decomposition and Gauss-Seidel written from scratch in
 NumPy. A separate Monte Carlo simulator lands within 2 points of that exact answer. The round model
@@ -57,7 +58,7 @@ needed to refit the model or look at real matches (`winprob fit`,
 |---|---|---|---|
 | `maps_combined.csv` | map | 194,423 maps, 2020-12-26 to 2026-11-10 | scoreline checks, team and starting side per map |
 | `rounds_combined.csv` | round | 3,760,457 rounds, 2021-01-30 to 2026-11-10 | round winners, credits spent and banked, kills, plants: the core dataset |
-| `buys_combined.csv` | player per round | 6,431,930 rows, 2026-01-02 to 2026-11-10 (Patch 12.00 on) | each player's gun and armor, which give team loadout and buy type |
+| `buys_combined.csv` | player per round | 6,431,930 rows, 2026-01-02 to 2026-11-10 (Patch 12.00 on) | each player's gun and armor, which give team loadout and buy type; fits Tier 3's buying habits and gear curve |
 | `ult_ready_spent_filtered.csv` | player per round | 857,053 rows | whether each player's ult was ready and used; fits the ult effects |
 
 All four join on `match_id`, which identifies one map (e.g. `vlr-542272-233480`).
@@ -83,6 +84,8 @@ rounds. These set and check parameters; they aren't used to fit anything.
   with `recorded == 1` (VLR has the event log). That leaves 22,861 rounds.
 - **Ult fit:** the same, minus rounds 12 and 24, where the export shows every
   ult as not ready (an export error), leaving 17,770 rounds.
+- **Buying habits (`scripts/fit_buy_defaults.py`):** the same tiers and patches as the model fit,
+  regulation gun rounds, one row per team, leaving 45,754 team-rounds.
 
 ## Usage
 

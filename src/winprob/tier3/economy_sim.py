@@ -1,39 +1,33 @@
 """Tier 3's buy policy, survivor carryover, and round income.
 
-The buy decision is driven directly by a team's actual current bank
-(classified into Eco/Semi-eco/Semi-buy/Full buy via the real
-thresholds), not a historical average of what similar teams did -
-Tier 2 had to rely on the latter since it doesn't track exact credits,
-but Tier 3 does, so bank itself is the more complete signal. Survivors
-(players who didn't die last round) separately add real loadout value on
-top of whatever's freshly spent, since a team can be flush with gear from
-survivors while banking very little - bank alone can't tell those two
-situations apart.
+What a team buys is drawn from what real teams did in the same spot: the
+credits they had, how many players survived last round, and whether it was
+the round after a pistol, the one after that, a round where saving is
+pointless, or any other. The fitted table is ``buy_defaults.py``.
+
+An earlier version saved only when the bank was under 5000. That never
+happened: the smallest loss bonus alone is 9500 for the team, while real
+teams save at 10-15k because they are thinking about the next round.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-from winprob.economy.buy_type import BUY_TYPES, ECO_MAX, SEMI_BUY_MAX, SEMI_ECO_MAX
+from winprob.economy.buy_type import ECO_MAX, SEMI_BUY_MAX, SEMI_ECO_MAX
 from winprob.economy.constants import (
     KILL_REWARD,
     TEAM_CREDIT_CAP,
     TEAM_LOSS_BONUS_BY_STREAK,
     TEAM_ROUND_WIN_REWARD,
 )
+from winprob.tier1.states import ROUNDS_PER_HALF
 
-# Mean real team loadout per buy-type bucket (credits), from
-# team_round_loadout over the real Buys data - what a team spends once its
-# bank puts it in that bucket.
-MEAN_LOADOUT_BY_BUY_TYPE = {
-    "Eco": 2228.0,
-    "Semi-eco": 7232.0,
-    "Semi-buy": 12756.0,
-    "Full buy": 19020.0,
-}
-_BUCKET_SPEND = np.array([MEAN_LOADOUT_BY_BUY_TYPE[b] for b in BUY_TYPES])  # Eco, Semi-eco, Semi-buy, Full buy order
-_BUCKET_THRESHOLDS = np.array([ECO_MAX, SEMI_ECO_MAX, SEMI_BUY_MAX])
+PHASES = ("after pistol", "third round", "last chance", "ordinary")
+CREDIT_CUTS = np.array([10000.0, 12500.0, 15000.0, 17500.0, 20000.0, 25000.0, 30000.0])
+MAX_SURVIVOR_BIN = 3  # 3, 4 and 5 survivors buy alike
+
+LOADOUT_KNOTS = np.array([0.0, ECO_MAX, SEMI_ECO_MAX, SEMI_BUY_MAX, np.inf])
 
 # Real medians were ~4.4-4.9 (win) and ~1.8-2.4 (loss) kills per team-round
 # (see winprob.economy.constants); kept as round, fixed numbers rather than
@@ -52,23 +46,35 @@ SURVIVOR_DIST = {
     True: np.array([0.015, 0.148, 0.240, 0.271, 0.224, 0.102]),
     False: np.array([0.886, 0.072, 0.030, 0.010, 0.002, 0.000]),
 }
-SURVIVOR_VALUE = 3000.0  # credits of "free" carried-over loadout per survivor (real data: ~2700-3100/survivor, close to linear)
 
 
-def decide_spend(bank: np.ndarray, force: np.ndarray | None = None) -> np.ndarray:
-    """What a team spends this round, driven directly by its current bank
-    (classified into a buy-type bucket via the real thresholds), capped by
-    that bank.
+def buy_phase(total: np.ndarray, last_chance: np.ndarray) -> np.ndarray:
+    """Index into ``PHASES`` for a gun round, from rounds already played."""
+    in_half = total % ROUNDS_PER_HALF
+    return np.where(last_chance, 2, np.where(in_half == 1, 0, np.where(in_half == 2, 1, 3)))
 
-    ``force``, where True, overrides the bucket to Full buy regardless of
-    bank - for rounds where saved credits have no future to be useful in
-    (see ``winprob.tier3.monte_carlo._no_future_value_in_saving``), so
-    there's never a reason to eco instead of spending everything you can.
-    """
-    bucket = np.searchsorted(_BUCKET_THRESHOLDS, bank, side="right")
-    if force is not None:
-        bucket = np.where(force, len(BUY_TYPES) - 1, bucket)
-    return np.minimum(_BUCKET_SPEND[bucket], bank)
+
+def loadout_bands(loadout: np.ndarray) -> np.ndarray:
+    """Split each loadout into thousands of credits inside each buy-type band.
+    The first rifles and shields are worth far more than topping up a full buy."""
+    low, high = LOADOUT_KNOTS[:-1], LOADOUT_KNOTS[1:]
+    return (np.clip(np.asarray(loadout, dtype=float)[:, None], low, high) - low) / 1000.0
+
+
+def draw_buy(
+    rng: np.random.Generator,
+    habits: np.ndarray,
+    bank: np.ndarray,
+    survivors: np.ndarray,
+    phase: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """What each team spends this round and the gear it then holds (kept gear
+    included), drawn from ``habits`` (``buy_defaults.BUY_HABITS`` as an array)."""
+    credit = np.searchsorted(CREDIT_CUTS, bank, side="right")
+    cell = habits[phase, credit, np.minimum(survivors, MAX_SURVIVOR_BIN)]
+    kind = (rng.random(len(bank))[:, None] > np.cumsum(cell[:, 0], axis=1)[:, :-1]).sum(axis=1)
+    rows = np.arange(len(bank))
+    return np.minimum(cell[rows, 1, kind], bank), cell[rows, 2, kind]
 
 
 def draw_survivors(rng: np.random.Generator, won: np.ndarray) -> np.ndarray:

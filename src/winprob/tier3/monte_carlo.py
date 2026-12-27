@@ -2,12 +2,9 @@
 survivors, and ults ready (0-5) per team. Monte Carlo only - too many
 combinations to enumerate exactly (project spec).
 
-Each round, a team's spend is decided directly from its current bank
-(classified into a real buy-type bucket), and its *effective* loadout adds
-real "free" carried-over value for each surviving player from last round
-(bank alone can't tell "broke with 4 survivors" apart from "broke and
-wiped," but those are very different positions). That effective loadout
-feeds the fitted round-win regression (plus an ult-use boost on the logit) to get a
+Each round, a team's buy (credits spent, and the gear it ends up holding) is
+drawn from what real teams did with the same credits, survivors and kind of
+round. That loadout feeds the fitted round-win regression (plus an ult-use boost on the logit) to get a
 round-win probability, oriented by which side team A is on (reusing Tier
 1's side rules exactly). Credits, survivors, and effectively the economy
 all reset at the real pistol rounds and in overtime, matching how the
@@ -28,15 +25,16 @@ import numpy as np
 
 from winprob.economy.constants import TEAM_OVERTIME_ROUND_CREDITS, TEAM_PISTOL_ROUND_CREDITS
 from winprob.tier1.states import ROUNDS_PER_HALF, WIN_SCORE, Side, map_winner
+from winprob.tier3.buy_defaults import BUY_HABITS, LOADOUT_CURVE
 from winprob.tier3.economy_sim import (
-    SURVIVOR_VALUE,
     apply_round_income,
-    decide_spend,
+    buy_phase,
+    draw_buy,
     draw_survivors,
+    loadout_bands,
 )
 from winprob.tier3.regression_defaults import (
     BASE_INTERCEPT,
-    DELTA_LOADOUT_COEF,
     HALF2_COEF,
     MAP_EFFECTS,
     POOL_AVERAGE_MAP_EFFECT,
@@ -44,6 +42,8 @@ from winprob.tier3.regression_defaults import (
 from winprob.tier3.ult_model import SLOTS, initial_ready, slot_params, step_ults
 
 Z_95 = 1.959963984540054
+_HABITS = np.array(BUY_HABITS, dtype=float)
+_CURVE = np.array(LOADOUT_CURVE)
 
 
 def _sigmoid(z: np.ndarray) -> np.ndarray:
@@ -199,17 +199,17 @@ def simulate_win_probability(
 
         force_a = _no_future_value_in_saving(sa[idx], sb[idx], total)
         force_b = _no_future_value_in_saving(sb[idx], sa[idx], total)
-        spend_a = np.where(pistol, TEAM_PISTOL_ROUND_CREDITS, np.where(overtime, TEAM_OVERTIME_ROUND_CREDITS, decide_spend(bank_a_arr[idx], force_a)))
-        spend_b = np.where(pistol, TEAM_PISTOL_ROUND_CREDITS, np.where(overtime, TEAM_OVERTIME_ROUND_CREDITS, decide_spend(bank_b_arr[idx], force_b)))
-        effective_loadout_a = spend_a + survivors_a_arr[idx] * SURVIVOR_VALUE
-        effective_loadout_b = spend_b + survivors_b_arr[idx] * SURVIVOR_VALUE
+        fixed_credits = np.where(pistol, TEAM_PISTOL_ROUND_CREDITS, TEAM_OVERTIME_ROUND_CREDITS)
+        spend_a, loadout_a = draw_buy(rng, _HABITS, bank_a_arr[idx], survivors_a_arr[idx], buy_phase(total, force_a))
+        spend_b, loadout_b = draw_buy(rng, _HABITS, bank_b_arr[idx], survivors_b_arr[idx], buy_phase(total, force_b))
+        spend_a, loadout_a = np.where(reset, fixed_credits, spend_a), np.where(reset, fixed_credits, loadout_a)
+        spend_b, loadout_b = np.where(reset, fixed_credits, spend_b), np.where(reset, fixed_credits, loadout_b)
 
         if economy_and_ults_affect_outcome:
-            delta_loadout_atk = np.where(
-                a_is_atk, effective_loadout_a - effective_loadout_b, effective_loadout_b - effective_loadout_a
-            ) / 1000.0
+            gear_edge_a = (loadout_bands(loadout_a) - loadout_bands(loadout_b)) @ _CURVE
+            gear_edge_atk = np.where(a_is_atk, gear_edge_a, -gear_edge_a)
             half2 = (~(total < ROUNDS_PER_HALF)).astype(float)
-            logit = BASE_INTERCEPT + map_effect + DELTA_LOADOUT_COEF * delta_loadout_atk + HALF2_COEF * half2
+            logit = BASE_INTERCEPT + map_effect + gear_edge_atk + HALF2_COEF * half2
 
             # each ready ult adds its agent's boost to its own team's side of the round
             boost_a = (ready_a_arr[idx] * params_a["boost"]).sum(axis=1)
