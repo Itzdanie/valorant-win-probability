@@ -62,6 +62,11 @@ def validate_round_win_probability(p_atk: float) -> None:
         raise InvalidStateError(f"p_atk is a probability and must be between 0 and 1, got {p_atk!r}")
 
 
+def validate_playouts(n: int) -> None:
+    if _require_int("n", n) < 1:
+        raise InvalidStateError(f"n (Monte Carlo playouts) must be at least 1, got {n}")
+
+
 def validate_bank(name: str, bank: float) -> None:
     if bank < 0:
         raise InvalidStateError(f"{name} can't be negative, got {bank}")

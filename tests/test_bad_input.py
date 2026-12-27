@@ -47,3 +47,19 @@ def test_simulators_refuse_an_endless_overtime_but_still_answer_a_map_that_ends(
         predict_tier3(12, 12, 0.0, 0.0, n=10, economy_and_ults_affect_outcome=False, p_atk=0.0)
     # 5-5 with attackers always winning: 7-5 at half, then B attacks and wins out
     assert predict_tier1(5, 5, p_atk=1.0, method="mc", n=10).monte_carlo.p_a == 0.0
+
+
+# --- Monte Carlo playouts ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("n", ["0", "-5"])
+@pytest.mark.parametrize(
+    "state",
+    [
+        ["--tier", "1", "--score", "5-5", "--method", "mc"],
+        ["--tier", "2", "--score", "12-12", "--compare"],
+        ["--tier", "3", "--score", "5-5", *BANKS],
+    ],
+)
+def test_monte_carlo_needs_at_least_one_playout(capsys, state, n):
+    assert "n (Monte Carlo playouts) must be at least 1" in rejected(capsys, "predict", *state, "--n", n)

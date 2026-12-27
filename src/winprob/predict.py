@@ -83,7 +83,7 @@ def predict_tier1(
     if p_atk is None:
         p_atk = default_p_atk(map_name)
     v.validate_tier1_state(score_a, score_b, a_started, p_atk)
-    _check_method(method)
+    _check_method(method, n)
 
     estimates = []
     if method in ("exact", "both"):
@@ -106,7 +106,7 @@ def predict_tier2(
     seed: int = 0,
 ) -> Prediction:
     v.validate_tier2_state(score_a, score_b, buy_a, buy_b, streak_a, streak_b)
-    _check_method(method)
+    _check_method(method, n)
 
     estimates = []
     if method in ("exact", "both"):
@@ -158,6 +158,7 @@ def predict_tier3(
         survivors_a, survivors_b, a_started, map_name,
     )
     v.validate_round_win_probability(p_atk)
+    v.validate_playouts(n)
     rng = np.random.default_rng(seed)
     result = tier3_mc(
         score_a=score_a, score_b=score_b, bank_a=bank_a, bank_b=bank_b,
@@ -189,6 +190,8 @@ def _ready_flags(team: str, agents, ready_agents, ults: int):
     return flags, sum(flags)
 
 
-def _check_method(method: str) -> None:
+def _check_method(method: str, n: int) -> None:
     if method not in ("exact", "mc", "both"):
         raise v.InvalidStateError(f"method must be 'exact', 'mc' or 'both', got {method!r}")
+    if method != "exact":
+        v.validate_playouts(n)
