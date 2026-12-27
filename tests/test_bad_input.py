@@ -169,3 +169,9 @@ def test_fit_explains_when_there_are_too_few_rounds(capsys):
     assert "no rounds left to fit" in rejected(capsys, "fit", *files, "--tiers", "bogus")
     # one usable round: used to print a table of nan coefficients and exit 0
     assert "can't be fitted on 1 round" in rejected(capsys, "fit", *files)
+
+
+def test_a_mistyped_buys_file_is_not_silently_ignored(capsys, tmp_path):
+    argv = ["match", "vlr-fx-1", "--rounds", ROUNDS_CSV, "--step"]
+    assert "nope.csv not found" in rejected(capsys, *argv, "--buys", str(tmp_path / "nope.csv"))
+    assert main(argv) == 0  # the default Buys file stays optional

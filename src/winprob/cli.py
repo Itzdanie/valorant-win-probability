@@ -177,7 +177,7 @@ def _cmd_fit(args) -> int:
 
 def _cmd_match(args) -> int:
     from winprob.data.integrity import require_columns
-    from winprob.data.loading import load_buys, load_rounds
+    from winprob.data.loading import RAW_DATA_DIR, load_buys, load_rounds
     from winprob.reporting.match import (
         load_match_rounds,
         plot_win_probability,
@@ -189,6 +189,9 @@ def _cmd_match(args) -> int:
         validate_round_win_probability(args.p_atk)
     if not Path(args.rounds).exists():
         raise FileNotFoundError(f"{args.rounds} not found - pass --rounds with a Rounds CSV")
+    buys_path = Path(args.buys or RAW_DATA_DIR / "buys_combined.csv")
+    if args.step and args.buys and not buys_path.exists():
+        raise FileNotFoundError(f"{buys_path} not found - pass --buys with a Buys CSV, or leave it out")
     match = load_match_rounds(load_rounds(args.rounds), args.match_id)
     require_columns(match, {"map"}, "rounds")
     series = win_probability_series(match, args.p_atk)
@@ -201,7 +204,7 @@ def _cmd_match(args) -> int:
         plot_win_probability(series, args.out)
         print(f"Plot saved to {args.out}")
     if args.step:
-        buys = load_buys(args.buys) if args.buys and Path(args.buys).exists() else None
+        buys = load_buys(buys_path) if buys_path.exists() else None
         steps = step_through(match, buys)
         print(f"\nround score  {team_a}: credits buy streak | {team_b}: credits buy streak | winner")
         for _, s in steps.iterrows():
@@ -286,7 +289,7 @@ def build_parser() -> argparse.ArgumentParser:
     m = sub.add_parser("match", help="win-probability graph / step-through for one match")
     m.add_argument("match_id")
     m.add_argument("--rounds", default=str(raw / "rounds_combined.csv"))
-    m.add_argument("--buys", default=str(raw / "buys_combined.csv"), help="optional; adds buy types to --step")
+    m.add_argument("--buys", help="optional; adds buy types to --step")
     m.add_argument("--p-atk", type=float)
     m.add_argument("--out", help="save the win-probability graph to this PNG")
     m.add_argument("--step", action="store_true", help="print credits, buy type and loss streak per round")
