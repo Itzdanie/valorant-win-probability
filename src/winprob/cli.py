@@ -25,6 +25,7 @@ from winprob.tier1.root_finding import (
     required_round_win_rate_bisection,
     required_round_win_rate_secant,
 )
+from winprob.tier1.states import ROUNDS_PER_HALF, map_winner
 from winprob.tier3.regression_defaults import default_p_atk
 from winprob.validation import (
     InvalidStateError,
@@ -128,6 +129,14 @@ def _cmd_converge(args) -> int:
     score_a, score_b = args.score
     p_atk = args.p_atk if args.p_atk is not None else default_p_atk()
     validate_tier1_state(score_a, score_b, args.a_started, p_atk)
+    if map_winner(score_a, score_b) is not None:
+        raise InvalidStateError(f"the map is already over at {score_a}-{score_b}, so there is nothing to simulate")
+    if min(score_a, score_b) > ROUNDS_PER_HALF:
+        raise InvalidStateError(f"converge covers scores up to the 12-12 overtime entry, got {score_a}-{score_b}")
+    if args.trials < 1:
+        raise InvalidStateError(f"--trials must be at least 1, got {args.trials}")
+    if args.max_n <= DEFAULT_NS[0]:
+        raise InvalidStateError(f"--max-n must be over {DEFAULT_NS[0]}, where the study starts, got {args.max_n}")
     ns = np.logspace(2, np.log10(args.max_n), 10).astype(int) if args.max_n != DEFAULT_NS[-1] else DEFAULT_NS
     result = convergence_study(p_atk, args.a_started, score_a, score_b, ns, args.trials, np.random.default_rng(args.seed))
     plot_convergence(result, args.out)

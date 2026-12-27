@@ -93,3 +93,20 @@ def test_a_stalled_secant_solve_points_to_bisection(capsys):
     argv = ["solve", "--score", "11-1", "--a-started", "def", "--target", "0.5"]
     assert "bisection" in rejected(capsys, *argv, "--method", "secant")
     assert main(argv) == 0
+
+
+@pytest.mark.parametrize(
+    "args,message",
+    [
+        (["--trials", "0"], "--trials must be at least 1"),
+        (["--trials", "-1"], "--trials must be at least 1"),
+        (["--max-n", "0"], "--max-n must be over 100"),
+        (["--max-n", "100"], "--max-n must be over 100"),
+        (["--score", "13-5"], "already over"),
+        (["--score", "13-13"], "up to the 12-12 overtime entry"),
+    ],
+)
+def test_converge_explains_settings_it_cannot_study(capsys, tmp_path, args, message):
+    out = tmp_path / "c.png"
+    assert message in rejected(capsys, "converge", "--trials", "2", "--max-n", "300", "--out", str(out), *args)
+    assert not out.exists()
