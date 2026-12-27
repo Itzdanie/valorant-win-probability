@@ -86,6 +86,12 @@ def validate_ults(name: str, ults: int) -> None:
         )
 
 
+def validate_agents(name: str, agents: Sequence[str] | None) -> None:
+    repeated = sorted({a for a in agents or () if list(agents).count(a) > 1})
+    if repeated:
+        raise InvalidStateError(f"{name} lists an agent more than once: {repeated}; each player on a team picks a different one")
+
+
 def validate_streak(name: str, streak: int) -> None:
     if not 0 <= streak <= MAX_LOSS_STREAK:
         raise InvalidStateError(

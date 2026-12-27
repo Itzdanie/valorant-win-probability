@@ -73,3 +73,13 @@ def test_credits_that_are_not_a_number_are_rejected(capsys, team):
     banks = {"a": "19000", "b": "19000", team: "nan"}
     err = rejected(capsys, "predict", "--tier", "3", "--score", "5-5", "--bank-a", banks["a"], "--bank-b", banks["b"], "--n", "50")
     assert f"bank_{team} must be a number" in err
+
+
+@pytest.mark.parametrize("team", ["a", "b"])
+def test_a_team_with_the_same_agent_twice_is_rejected(capsys, team):
+    # with jett listed twice, "--ready-a jett" also counted as two ready ults
+    err = rejected(
+        capsys, "predict", "--tier", "3", "--score", "5-5", *BANKS, "--n", "50",
+        f"--agents-{team}", "jett,jett,omen,sova,cypher", f"--ready-{team}", "jett",
+    )
+    assert f"agents_{team}" in err and "more than once: ['jett']" in err

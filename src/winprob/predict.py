@@ -151,6 +151,8 @@ def predict_tier3(
     """Tier 3 is always Monte Carlo. ``ready_agents_a`` names which of
     ``agents_a`` have their ult ready (e.g. ``["jett"]``); it replaces the
     plain ``ults_a`` count and must be a subset of ``agents_a``."""
+    v.validate_agents("agents_a", agents_a)
+    v.validate_agents("agents_b", agents_b)
     ready_a, ults_a = _ready_flags("a", agents_a, ready_agents_a, ults_a)
     ready_b, ults_b = _ready_flags("b", agents_b, ready_agents_b, ults_b)
     v.validate_tier3_state(
