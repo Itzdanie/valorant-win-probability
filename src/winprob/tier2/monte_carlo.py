@@ -102,7 +102,10 @@ def simulate_win_probability(
         total = sa[idx] + sb[idx]
         pistol = (total == 0) | (total == ROUNDS_PER_HALF)
 
-        p_a_round = np.where(pistol, 0.5, _ROUND_WIN_MATRIX[buy_a_idx[idx], buy_b_idx[idx]])
+        # every round past 12-12: both teams get the same fixed credits
+        overtime = total >= 2 * ROUNDS_PER_HALF
+
+        p_a_round = np.where(pistol | overtime, 0.5, _ROUND_WIN_MATRIX[buy_a_idx[idx], buy_b_idx[idx]])
         a_wins_round = rng.random(idx.size) < p_a_round
 
         new_buy_a, new_streak_a = _draw_next_buy_types(rng, a_wins_round, streak_a_arr[idx], pistol)

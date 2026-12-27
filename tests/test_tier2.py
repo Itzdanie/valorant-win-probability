@@ -108,3 +108,17 @@ def test_monte_carlo_matches_exact_within_two_points(tier2_table, state):
 
     assert abs(p_hat - exact) < 0.02
     assert ci_low <= p_hat <= ci_high
+
+
+def test_monte_carlo_overtime_matches_exact_within_four_standard_errors(tier2_table):
+    # Late and level, so many playouts reach 12-12. The simulator has to treat
+    # overtime as a coin flip like the exact solver does; the 2-point check
+    # above is too loose to notice if it doesn't.
+    table, _ = tier2_table
+    state = (11, 11, "Full buy", "Eco", 0, 1)
+    exact = table[state]
+    n = 200_000
+
+    p_hat, _, _ = simulate_win_probability(*state, n, np.random.default_rng(0))
+
+    assert abs(p_hat - exact) < 4 * np.sqrt(exact * (1 - exact) / n)
