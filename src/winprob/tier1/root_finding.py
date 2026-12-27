@@ -82,7 +82,13 @@ def required_round_win_rate_secant(
     guesses to avoid that, and still check the result before returning it.
     """
     g = _objective(score_a, score_b, a_started, target)
-    root = secant(g, x0, x1, tol=tol, max_iter=max_iter)
+    try:
+        root = secant(g, x0, x1, tol=tol, max_iter=max_iter)
+    except ZeroDivisionError as err:
+        raise ValueError(
+            f"secant stalled for ({score_a}, {score_b}) before reaching a target of {target}. Try "
+            "required_round_win_rate_bisection instead (--method bisection), which can't stall."
+        ) from err
 
     if not (0.0 <= root <= 1.0) or abs(g(root)) > 1e-6:
         raise ValueError(

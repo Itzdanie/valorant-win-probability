@@ -83,3 +83,13 @@ def test_a_team_with_the_same_agent_twice_is_rejected(capsys, team):
         f"--agents-{team}", "jett,jett,omen,sova,cypher", f"--ready-{team}", "jett",
     )
     assert f"agents_{team}" in err and "more than once: ['jett']" in err
+
+
+# --- solve / converge -------------------------------------------------------------
+
+
+def test_a_stalled_secant_solve_points_to_bisection(capsys):
+    # an ordinary question that has an answer (bisection finds it)
+    argv = ["solve", "--score", "11-1", "--a-started", "def", "--target", "0.5"]
+    assert "bisection" in rejected(capsys, *argv, "--method", "secant")
+    assert main(argv) == 0
