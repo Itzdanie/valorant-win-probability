@@ -162,3 +162,10 @@ def test_match_rows_that_would_give_a_wrong_score_are_rejected():
         load_match_rounds(good.drop(index=3), "vlr-fx-1")
     with pytest.raises(ValueError, match="round 6 is where round 7 should be"):
         load_match_rounds(good.loc[[*range(7), *range(5, 20)]], "vlr-fx-1")
+
+
+def test_fit_explains_when_there_are_too_few_rounds(capsys):
+    files = ["--rounds", ROUNDS_CSV, "--buys", BUYS_CSV]
+    assert "no rounds left to fit" in rejected(capsys, "fit", *files, "--tiers", "bogus")
+    # one usable round: used to print a table of nan coefficients and exit 0
+    assert "can't be fitted on 1 round" in rejected(capsys, "fit", *files)
