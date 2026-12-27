@@ -13,6 +13,12 @@ from __future__ import annotations
 from winprob.tier1.states import Side, other_side, round_win_prob_a
 
 
+ENDLESS_OVERTIME = (
+    "p_atk = {p_atk:g} means one side always wins, so with sides swapping every round "
+    "overtime never ends; use a round-win rate strictly between 0 and 1"
+)
+
+
 def ot_win_probability(p_atk: float, side_a_first_ot_round: Side) -> tuple[float, float, float]:
     """Return ``(w, l, p)`` for a team entering overtime on
     ``side_a_first_ot_round`` for the first overtime round.
@@ -25,4 +31,6 @@ def ot_win_probability(p_atk: float, side_a_first_ot_round: Side) -> tuple[float
 
     w = p_a_round1 * p_a_round2
     l = (1.0 - p_a_round1) * (1.0 - p_a_round2)
+    if w + l == 0.0:
+        raise ValueError(ENDLESS_OVERTIME.format(p_atk=p_atk))
     return w, l, w / (w + l)

@@ -29,6 +29,7 @@ from winprob.tier3.regression_defaults import default_p_atk
 from winprob.validation import (
     InvalidStateError,
     is_reset_round,
+    validate_round_win_probability,
     validate_scores,
     validate_tier1_state,
     validate_tier2_scores,
@@ -174,6 +175,8 @@ def _cmd_match(args) -> int:
         win_probability_series,
     )
 
+    if args.p_atk is not None:
+        validate_round_win_probability(args.p_atk)
     if not Path(args.rounds).exists():
         raise FileNotFoundError(f"{args.rounds} not found - pass --rounds with a Rounds CSV")
     match = load_match_rounds(load_rounds(args.rounds), args.match_id)

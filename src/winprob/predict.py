@@ -157,6 +157,7 @@ def predict_tier3(
         score_a, score_b, bank_a, bank_b, ults_a, ults_b, streak_a, streak_b,
         survivors_a, survivors_b, a_started, map_name,
     )
+    v.validate_round_win_probability(p_atk)
     rng = np.random.default_rng(seed)
     result = tier3_mc(
         score_a=score_a, score_b=score_b, bank_a=bank_a, bank_b=bank_b,
