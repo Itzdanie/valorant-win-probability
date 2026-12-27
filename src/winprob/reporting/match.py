@@ -13,6 +13,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from winprob.data.integrity import require_columns
 from winprob.economy.buy_type import classify_buy_type, team_round_loadout
 from winprob.tier1.exact import solve_linear_system
 from winprob.tier1.lookup import exact_win_probability
@@ -29,6 +30,7 @@ def load_match_rounds(rounds: pd.DataFrame, match_id: str) -> pd.DataFrame:
     so they stop the history there: everything after an unknown round would
     be a wrong score.
     """
+    require_columns(rounds, {"match_id", "round", "atk_team", "def_team", "winner"}, "rounds")
     m = rounds[rounds["match_id"] == match_id].sort_values("round")
     if m.empty:
         known = sorted(rounds["match_id"].unique())[:5]
@@ -107,9 +109,11 @@ def step_through(match: pd.DataFrame, buys: pd.DataFrame | None = None) -> pd.Da
     Buys loadout, only if ``buys`` is given - spent alone understates a
     team holding saved rifles) and the loss streak it entered the round on.
     """
+    require_columns(match, {"recorded", "atk_spent", "def_spent", "atk_bank", "def_bank"}, "rounds")
     team_a, team_b = _team_names(match)
     loadout = None
     if buys is not None:
+        require_columns(buys, {"match_id"}, "buys")
         loadout = team_round_loadout(buys[buys["match_id"] == match["match_id"].iloc[0]])
         loadout = loadout.set_index(["round", "team"])["loadout"]
 

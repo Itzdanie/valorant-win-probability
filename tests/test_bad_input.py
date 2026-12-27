@@ -7,10 +7,13 @@ import numpy as np
 import pytest
 
 from winprob.cli import main
+from winprob.data.loading import load_buys, load_rounds
 from winprob.predict import predict_tier1, predict_tier3
+from winprob.reporting.match import load_match_rounds, step_through
 from winprob.tier1.monte_carlo import simulate_win_probability as tier1_mc
 from winprob.validation import InvalidStateError
 
+BUYS_CSV = str(Path(__file__).parent / "fixtures" / "buys_fixture.csv")
 ROUNDS_CSV = str(Path(__file__).parent / "fixtures" / "rounds_fixture.csv")
 BANKS = ["--bank-a", "19000", "--bank-b", "19000"]
 
@@ -110,3 +113,38 @@ def test_converge_explains_settings_it_cannot_study(capsys, tmp_path, args, mess
     out = tmp_path / "c.png"
     assert message in rejected(capsys, "converge", "--trials", "2", "--max-n", "300", "--out", str(out), *args)
     assert not out.exists()
+
+
+# --- CSV files --------------------------------------------------------------------
+
+
+def _csv(path, header, *rows) -> str:
+    path.write_text("\n".join([header, *rows]) + "\n")
+    return str(path)
+
+
+def test_a_csv_without_the_needed_columns_names_them(capsys, tmp_path):
+    thin = _csv(tmp_path / "thin.csv", "match_id,date,round", "vlr-fx-1,2026-01-01,1")
+    assert "rounds file is missing columns: ['atk_team', 'def_team', 'winner']" in rejected(
+        capsys, "match", "vlr-fx-1", "--rounds", thin
+    )
+    no_map = tmp_path / "no_map.csv"
+    load_rounds(ROUNDS_CSV).drop(columns="map").to_csv(no_map, index=False)
+    assert "missing columns: ['map']" in rejected(capsys, "match", "vlr-fx-1", "--rounds", str(no_map))
+    assert "rounds file is missing columns: ['atk_team'" in rejected(capsys, "fit", "--rounds", thin, "--buys", BUYS_CSV)
+    assert "buys file is missing columns: ['armor', 'gun', 'team']" in rejected(
+        capsys, "fit", "--rounds", ROUNDS_CSV, "--buys", thin
+    )
+
+
+def test_step_through_names_missing_columns():
+    rounds = load_rounds(ROUNDS_CSV)
+    match = load_match_rounds(rounds, "vlr-fx-1")
+    with pytest.raises(ValueError, match=r"rounds file is missing columns: \['atk_bank'\]"):
+        step_through(match.drop(columns="atk_bank"))
+    with pytest.raises(ValueError, match=r"buys file is missing columns: \['gun'\]"):
+        step_through(match, load_buys(BUYS_CSV).drop(columns="gun"))
+
+
+def test_a_folder_given_as_a_csv_is_explained(capsys, tmp_path):
+    assert "Is a directory" in rejected(capsys, "match", "vlr-fx-1", "--rounds", str(tmp_path))

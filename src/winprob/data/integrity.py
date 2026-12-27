@@ -5,6 +5,13 @@ from __future__ import annotations
 import pandas as pd
 
 
+def require_columns(frame: pd.DataFrame, columns: set[str], name: str) -> None:
+    """Raise a descriptive error if ``frame`` (the ``name`` file) lacks any of ``columns``."""
+    missing = sorted(columns - set(frame.columns))
+    if missing:
+        raise ValueError(f"the {name} file is missing columns: {missing}")
+
+
 def filter_recorded(rounds: pd.DataFrame) -> pd.DataFrame:
     """Drop rounds VLR has no event log for (``recorded == 0``).
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from winprob.data.integrity import require_columns
 from winprob.economy.buy_type import PISTOL_ROUNDS, team_round_loadout
 
 DEFAULT_TIERS = ("league", "international")
@@ -24,6 +25,9 @@ def build_training_table(
     (rounds 1-24, no overtime), and non-pistol rounds. The join against
     Buys naturally restricts this to patch 12.00+, where loadout data exists.
     """
+    require_columns(
+        rounds, {"match_id", "round", "tier", "map", "recorded", "atk_team", "def_team", "winner"}, "rounds"
+    )
     loadout = team_round_loadout(buys)
 
     r = rounds[

@@ -176,6 +176,7 @@ def _cmd_fit(args) -> int:
 
 
 def _cmd_match(args) -> int:
+    from winprob.data.integrity import require_columns
     from winprob.data.loading import load_buys, load_rounds
     from winprob.reporting.match import (
         load_match_rounds,
@@ -189,6 +190,7 @@ def _cmd_match(args) -> int:
     if not Path(args.rounds).exists():
         raise FileNotFoundError(f"{args.rounds} not found - pass --rounds with a Rounds CSV")
     match = load_match_rounds(load_rounds(args.rounds), args.match_id)
+    require_columns(match, {"map"}, "rounds")
     series = win_probability_series(match, args.p_atk)
     team_a, team_b = series.attrs["team_a"], series.attrs["team_b"]
     print(f"{team_a} (A) vs {team_b} (B), {match['map'].iloc[0]}; round-win rate p_atk = {series.attrs['p_atk']:.3f}")
@@ -300,7 +302,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (InvalidStateError, FileNotFoundError, ValueError) as err:
+    except (InvalidStateError, OSError, ValueError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
 
