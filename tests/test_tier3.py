@@ -400,3 +400,34 @@ def test_11_6_lead_is_not_undone_by_one_lost_round():
         11, 6, 16000, 20000, 0, 0, 1, 0, 20_000, np.random.default_rng(0), 0, 2, "atk"
     )
     assert p > 0.88
+
+
+def test_buy_phase_is_the_same_in_both_halves():
+    # indexes into PHASES: 0 after pistol, 1 third round, 2 last chance, 3 ordinary
+    total = np.array([1, 2, 3, 10, 13, 14, 15, 22])
+    assert buy_phase(total, np.zeros(8, dtype=bool)).tolist() == [0, 1, 3, 3, 0, 1, 3, 3]
+    assert (buy_phase(total, np.ones(8, dtype=bool)) == 2).all()
+
+
+def test_every_buy_in_the_fitted_table_holds_gear_of_its_own_type():
+    # a buy type that can be drawn must have a mean loadout inside its band, or a
+    # "Full buy" could come out holding nothing
+    probability, _, loadout = np.moveaxis(np.array(BUY_HABITS, dtype=float), 3, 0)
+    assert np.allclose(probability.sum(axis=-1), 1.0, atol=2e-4)
+    bucket = np.searchsorted([5000, 10000, 15000], loadout, side="right")
+    drawable = probability > 0
+    assert (bucket == np.arange(4))[drawable].all()
+    # draw_buy gives the last type whatever probability is left over by rounding
+    assert (drawable[..., 3] | (probability[..., :3].sum(axis=-1) > 1 - 1e-9)).all()
+
+
+def test_swapping_the_teams_mirrors_the_tier3_answer():
+    # each team's credits, survivors, streak and score must reach its own buy, not the other's
+    n = 100_000
+    a = dict(score_a=9, bank_a=12_000, survivors_a=0, streak_a=2, ults_a=3)
+    b = dict(score_b=11, bank_b=24_000, survivors_b=4, streak_b=0, ults_b=1)
+    flip = {"a": "b", "b": "a"}
+    swapped = {k[:-1] + flip[k[-1]]: v for k, v in {**a, **b}.items()}
+    p, _, _ = simulate_win_probability(**a, **b, n=n, rng=np.random.default_rng(0), a_started="atk")
+    q, _, _ = simulate_win_probability(**swapped, n=n, rng=np.random.default_rng(1), a_started="def")
+    assert abs(p + q - 1.0) < 4 * np.sqrt(2 * p * (1 - p) / n)
