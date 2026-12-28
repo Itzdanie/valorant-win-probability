@@ -196,3 +196,21 @@ def test_ui_command_launches_streamlit_on_the_app_file(monkeypatch):
     cmd = seen["cmd"]
     assert cmd[1:4] == ["-m", "streamlit", "run"] and cmd[4].endswith("app.py")
     assert cmd[-2:] == ["--server.port", "8765"]
+
+
+@pytest.mark.parametrize(
+    "argv, address",
+    [
+        (["ui"], "localhost"),  # not reachable from other devices unless asked for
+        (["ui", "--host", "0.0.0.0"], "0.0.0.0"),
+    ],
+)
+def test_ui_command_binds_to_localhost_unless_given_a_host(monkeypatch, argv, address):
+    import subprocess
+
+    seen = {}
+    monkeypatch.setattr(subprocess, "call", lambda cmd: seen.setdefault("cmd", cmd) and 0)
+    assert main(argv) == 0
+    cmd = seen["cmd"]
+    assert cmd.count("--server.address") == 1
+    assert cmd[cmd.index("--server.address") + 1] == address
