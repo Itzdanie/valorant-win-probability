@@ -14,7 +14,9 @@ from winprob.tier2.states import State, all_states, boundary_value, equation_ter
 def solve_tier2(tol: float = 1e-8, max_iter: int = 500) -> tuple[dict[State, float], int]:
     """Exact Tier 2 win probabilities for every (score, buy type, loss
     streak) state, via Gauss-Seidel. Returns ``(table, n_iterations)``."""
-    states = all_states()
+    # Each state depends only on higher scores, so sweep from high to low: one
+    # pass then solves everything, instead of one pass per remaining round.
+    states = all_states()[::-1]
     index = {state: i for i, state in enumerate(states)}
     n = len(states)
 
@@ -30,7 +32,7 @@ def solve_tier2(tol: float = 1e-8, max_iter: int = 500) -> tuple[dict[State, flo
                 neighbors[i].append((index[next_state], weight))
 
     solution, n_iter = gauss_seidel(neighbors, constants, tol=tol, max_iter=max_iter)
-    table = {state: float(solution[i]) for state, i in index.items()}
+    table = {state: float(solution[index[state]]) for state in reversed(states)}
     return table, n_iter
 
 
