@@ -3,11 +3,12 @@ next round, if it loses it, and the swing between the two."""
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
 
-Z_95 = 1.959963984540054
+from winprob.numerics.confidence import wilson_interval
 
 
 @dataclass(frozen=True)
@@ -35,7 +36,12 @@ def split_playouts(a_wins: np.ndarray, a_won_next: np.ndarray) -> NextRound | No
         return None
     p_win = float(a_wins[a_won_next].mean())
     p_lose = float(a_wins[~a_won_next].mean())
-    half_width = Z_95 * float(np.sqrt(p_win * (1.0 - p_win) / n_win + p_lose * (1.0 - p_lose) / n_lose))
+    win_low, win_high = wilson_interval(p_win, n_win)
+    lose_low, lose_high = wilson_interval(p_lose, n_lose)
+    # Newcombe's interval for a difference: combine the two Wilson intervals
     swing = p_win - p_lose
-    ci = (max(-1.0, swing - half_width), min(1.0, swing + half_width))
+    ci = (
+        max(-1.0, swing - math.hypot(p_win - win_low, lose_high - p_lose)),
+        min(1.0, swing + math.hypot(win_high - p_win, p_lose - lose_low)),
+    )
     return NextRound(n_win / a_won_next.size, p_win, p_lose, ci)

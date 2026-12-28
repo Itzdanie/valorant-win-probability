@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from winprob import predict as P
+from winprob.next_round import split_playouts
 from winprob.tier1.lookup import exact_win_probability
 from winprob.tier1.monte_carlo import simulate_win_probability as tier1_mc
 from winprob.tier2.economy_data import ROUND_WIN_RATE
@@ -107,6 +108,14 @@ def test_monte_carlo_agrees_with_exact_and_mixes_back(score):
         assert mc.p_if_win == pytest.approx(exact.p_if_win, abs=0.015)
         assert mc.p_if_lose == pytest.approx(exact.p_if_lose, abs=0.015)
         assert mc.swing_ci[0] < mc.swing < mc.swing_ci[1]
+
+
+def test_swing_interval_keeps_a_width_when_the_branches_are_one_sided():
+    won_next = np.array([True] * 30 + [False] * 20)
+    nr = split_playouts(won_next, won_next)  # every playout ends the way its first round went
+    assert nr.swing == 1.0
+    # Newcombe: 1 - sqrt((z^2 / (30 + z^2))^2 + (z^2 / (20 + z^2))^2)
+    assert nr.swing_ci == pytest.approx((0.80290, 1.0), abs=1e-5)
 
 
 def test_tier3_splits_its_own_playouts():
