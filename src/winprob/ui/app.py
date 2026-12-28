@@ -27,7 +27,7 @@ from winprob.reporting.match import (
 from winprob.tier1.states import ROUNDS_PER_HALF, map_winner, side_for_team_a
 from winprob.tier3.regression_defaults import MAP_EFFECTS, default_p_atk
 from winprob.ults.roles import AGENT_SUBROLE, AGENTS, ROLES, role_of
-from winprob.validation import TEAM_CREDIT_CAP, InvalidStateError
+from winprob.validation import TEAM_CREDIT_CAP, InvalidStateError, is_reset_round
 
 TIER_LABELS = {1: "Tier 1 · Score", 2: "Tier 2 · + Buys", 3: "Tier 3 · + Credits & ults"}
 TIER_HELP = {
@@ -279,9 +279,12 @@ def game_state_tab() -> None:
                 st.caption("A pistol round is next, so buy type and streak don't matter.")
             args = tier2_inputs()
         else:
-            if pistol_next or played >= 2 * ROUNDS_PER_HALF:
+            reset_next = is_reset_round(score_a, score_b)
+            if reset_next:
                 st.caption("Credits and ults reset this round, so the inputs below are ignored.")
             args, complete = tier3_inputs(a_started, map_name)
+            if reset_next:  # the model resets credits itself but rejects ready ults
+                args.update(ults_a=0, ults_b=0, ready_agents_a=None, ready_agents_b=None)
 
         run_now = tier < 3 and method == "exact"
         if not run_now:

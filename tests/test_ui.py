@@ -94,14 +94,62 @@ def test_tier_3_agent_picker_and_ready_ults_reach_the_model():
     assert not at.exception and not at.error
 
 
-def test_tier_3_ready_ults_at_a_pistol_round_are_explained():
+def tier_3_at(score_a: int, score_b: int) -> AppTest:
     at = fresh()
     at.segmented_control(key="tier").set_value(3).run()
-    at.number_input(key="score_a").set_value(0).run()
-    at.number_input(key="score_b").set_value(0).run()
-    at.segmented_control(key="ults_a").set_value(2).run()
+    at.segmented_control(key="n").set_value(1000).run()
+    at.number_input(key="score_a").set_value(score_a).run()
+    at.number_input(key="score_b").set_value(score_b).run()
+    return at
+
+
+def set_ults(at: AppTest, how: str, ready: int) -> None:
+    """Set each team's ready ults, by count or by right-clicking named agents."""
+    for team in ("a", "b"):
+        if how == "count":
+            at.segmented_control(key=f"ults_{team}").set_value(ready).run()
+        else:
+            at.checkbox(key=f"{team}_named").set_value(True).run()
+            agents = ["omen", "raze", "jett", "sova", "cypher"]
+            at.session_state[f"{team}_agents"] = {"lineup": {"picked": agents, "ready": agents[:ready]}}
+            at.run()
+
+
+def run_tier_3(at: AppTest) -> str:
     at.button(key="run").click().run()
-    assert any("reset every ult" in e.value for e in at.error)
+    assert not at.exception
+    assert [e.value for e in at.error] == []
+    return metrics(at)["Your team"]
+
+
+@pytest.mark.parametrize("how", ["count", "agents"])
+def test_tier_3_ready_ults_are_ignored_after_plus_one_round_reaches_round_13(how):
+    at = tier_3_at(5, 6)
+    set_ults(at, how, ready=2)
+    at.button(key="plus_a").click().run()  # 6-6
+    assert any("inputs below are ignored" in c.value for c in at.caption)
+    none_ready = tier_3_at(6, 6)
+    set_ults(none_ready, how, ready=0)
+    assert run_tier_3(at) == run_tier_3(none_ready)
+
+
+@pytest.mark.parametrize("how", ["count", "agents"])
+@pytest.mark.parametrize("score", [(0, 0), (12, 12), (13, 12)])
+def test_tier_3_ready_ults_are_ignored_at_round_1_and_in_overtime(score, how):
+    at = tier_3_at(*score)
+    set_ults(at, how, ready=2)
+    assert any("inputs below are ignored" in c.value for c in at.caption)
+    none_ready = tier_3_at(*score)
+    set_ults(none_ready, how, ready=0)
+    assert run_tier_3(at) == run_tier_3(none_ready)
+
+
+def test_tier_3_ready_ults_count_again_when_the_score_leaves_a_reset_round():
+    at = tier_3_at(6, 6)
+    at.segmented_control(key="ults_a").set_value(5).run()
+    at.button(key="minus_a").click().run()  # back to 5-6
+    assert not any("inputs below are ignored" in c.value for c in at.caption)
+    assert run_tier_3(at) != run_tier_3(tier_3_at(5, 6))
 
 
 def test_a_stale_result_is_flagged_when_inputs_change():
