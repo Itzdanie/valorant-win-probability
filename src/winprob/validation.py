@@ -62,7 +62,14 @@ def validate_round_win_probability(p_atk: float) -> None:
         raise InvalidStateError(f"p_atk is a probability and must be between 0 and 1, got {p_atk!r}")
 
 
+def validate_playouts(n: int) -> None:
+    if _require_int("n", n) < 1:
+        raise InvalidStateError(f"n (Monte Carlo playouts) must be at least 1, got {n}")
+
+
 def validate_bank(name: str, bank: float) -> None:
+    if math.isnan(bank):
+        raise InvalidStateError(f"{name} must be a number of credits, got {bank}")
     if bank < 0:
         raise InvalidStateError(f"{name} can't be negative, got {bank}")
     if bank > TEAM_CREDIT_CAP:
@@ -77,6 +84,12 @@ def validate_ults(name: str, ults: int) -> None:
         raise InvalidStateError(
             f"{name} must be between 0 and {MAX_ULTS} (a team has {PLAYERS_PER_TEAM} players), got {ults}"
         )
+
+
+def validate_agents(name: str, agents: Sequence[str] | None) -> None:
+    repeated = sorted({a for a in agents or () if list(agents).count(a) > 1})
+    if repeated:
+        raise InvalidStateError(f"{name} lists an agent more than once: {repeated}; each player on a team picks a different one")
 
 
 def validate_streak(name: str, streak: int) -> None:

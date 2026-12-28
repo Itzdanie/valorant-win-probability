@@ -24,6 +24,9 @@ from collections.abc import Sequence
 import numpy as np
 
 from winprob.economy.constants import TEAM_OVERTIME_ROUND_CREDITS, TEAM_PISTOL_ROUND_CREDITS
+from winprob.tier1.overtime import ENDLESS_OVERTIME
+from winprob.numerics.confidence import wilson_interval
+from winprob.next_round import split_playouts
 from winprob.tier1.states import ROUNDS_PER_HALF, WIN_SCORE, Side, map_winner
 from winprob.tier3.buy_defaults import BUY_HABITS, LOADOUT_CURVE
 from winprob.tier3.economy_sim import (
@@ -41,7 +44,6 @@ from winprob.tier3.regression_defaults import (
 )
 from winprob.tier3.ult_model import SLOTS, initial_ready, slot_params, step_ults
 
-Z_95 = 1.959963984540054
 _HABITS = np.array(BUY_HABITS, dtype=float)
 _CURVE = np.array(LOADOUT_CURVE)
 
@@ -108,7 +110,8 @@ def simulate_win_probability(
     agents_b: Sequence[str] | None = None,
     ready_a: Sequence[bool] | None = None,
     ready_b: Sequence[bool] | None = None,
-) -> tuple[float, float, float]:
+    with_next_round: bool = False,
+) -> tuple:
     """Estimate P(team A wins the map) from a Tier 3 state over ``n``
     simulated playouts. Returns ``(p_hat, ci_low, ci_high)``.
 
@@ -122,10 +125,14 @@ def simulate_win_probability(
     agent names each) give every slot its real charge speed, use rate and win
     boost; left as None, slots use the pooled generic values. Ults can't be
     ready at the start of a pistol round or an overtime round (they reset).
+
+    With ``with_next_round=True`` a fourth value is returned: the same playouts
+    split by who won their first round (see :mod:`winprob.next_round`), or
+    ``None`` if the map is over or every playout's first round went the same way.
     """
     winner = map_winner(score_a, score_b)
     if winner is not None:
-        return winner, winner, winner
+        return (winner, winner, winner, None) if with_next_round else (winner, winner, winner)
 
     if map_name is None:
         map_effect = POOL_AVERAGE_MAP_EFFECT
@@ -170,6 +177,7 @@ def simulate_win_probability(
 
     a_wins = np.zeros(n, dtype=bool)
     active = np.ones(n, dtype=bool)
+    a_won_next = None  # who won each playout's first round
 
     while active.any():
         idx = np.flatnonzero(active)
@@ -224,9 +232,13 @@ def simulate_win_probability(
         else:
             # matches Tier 1 exactly when this toggle is off (Requirement 7):
             # Tier 1 has no pistol-round special case, so neither does this.
+            if p_atk in (0.0, 1.0) and (overtime & (sa[idx] == sb[idx])).any():
+                raise ValueError(ENDLESS_OVERTIME.format(p_atk=p_atk))
             p_a_wins_round = np.where(a_is_atk, p_atk, 1.0 - p_atk)
 
         a_wins_round = rng.random(idx.size) < p_a_wins_round
+        if a_won_next is None:  # first pass: every playout is active
+            a_won_next = a_wins_round
 
         # ults evolve every round whether or not they feed the outcome
         _, ready_a_arr[idx], age_a_arr[idx], post_a_arr[idx] = step_ults(
@@ -269,7 +281,7 @@ def simulate_win_probability(
         active[decided_idx] = False
 
     p_hat = float(a_wins.mean())
-    se = float(np.sqrt(p_hat * (1.0 - p_hat) / n))
-    ci_low = max(0.0, p_hat - Z_95 * se)
-    ci_high = min(1.0, p_hat + Z_95 * se)
+    ci_low, ci_high = wilson_interval(p_hat, n)
+    if with_next_round:
+        return p_hat, ci_low, ci_high, split_playouts(a_wins, a_won_next)
     return p_hat, ci_low, ci_high

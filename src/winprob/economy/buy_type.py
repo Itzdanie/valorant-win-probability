@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from winprob.data.integrity import require_columns
 from winprob.economy.prices import ARMOR_PRICES, GUN_PRICES
 
 ECO_MAX = 5000
@@ -55,6 +56,7 @@ def team_round_loadout(buys: pd.DataFrame) -> pd.DataFrame:
     team holding guns bought in an earlier round can spend almost nothing
     and still have a full loadout.
     """
+    require_columns(buys, {"match_id", "round", "team", "gun", "armor"}, "buys")
     loadout = buys["gun"].map(GUN_PRICES).fillna(0) + buys["armor"].map(ARMOR_PRICES).fillna(0)
     return (
         buys.assign(loadout=loadout)

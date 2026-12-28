@@ -25,10 +25,12 @@ from winprob.tier1.root_finding import (
     required_round_win_rate_bisection,
     required_round_win_rate_secant,
 )
+from winprob.tier1.states import ROUNDS_PER_HALF, map_winner
 from winprob.tier3.regression_defaults import default_p_atk
 from winprob.validation import (
     InvalidStateError,
     is_reset_round,
+    validate_round_win_probability,
     validate_scores,
     validate_tier1_state,
     validate_tier2_scores,
@@ -127,6 +129,14 @@ def _cmd_converge(args) -> int:
     score_a, score_b = args.score
     p_atk = args.p_atk if args.p_atk is not None else default_p_atk()
     validate_tier1_state(score_a, score_b, args.a_started, p_atk)
+    if map_winner(score_a, score_b) is not None:
+        raise InvalidStateError(f"the map is already over at {score_a}-{score_b}, so there is nothing to simulate")
+    if min(score_a, score_b) > ROUNDS_PER_HALF:
+        raise InvalidStateError(f"converge covers scores up to the 12-12 overtime entry, got {score_a}-{score_b}")
+    if args.trials < 1:
+        raise InvalidStateError(f"--trials must be at least 1, got {args.trials}")
+    if args.max_n <= DEFAULT_NS[0]:
+        raise InvalidStateError(f"--max-n must be over {DEFAULT_NS[0]}, where the study starts, got {args.max_n}")
     ns = np.logspace(2, np.log10(args.max_n), 10).astype(int) if args.max_n != DEFAULT_NS[-1] else DEFAULT_NS
     result = convergence_study(p_atk, args.a_started, score_a, score_b, ns, args.trials, np.random.default_rng(args.seed))
     plot_convergence(result, args.out)
@@ -166,18 +176,29 @@ def _cmd_fit(args) -> int:
 
 
 def _cmd_match(args) -> int:
-    from winprob.data.loading import load_buys, load_rounds
+    from winprob.data.integrity import require_columns
+    from winprob.data.loading import RAW_DATA_DIR, load_buys, load_rounds
     from winprob.reporting.match import (
         load_match_rounds,
         plot_win_probability,
         step_through,
+        truncation_message,
         win_probability_series,
     )
 
+    if args.p_atk is not None:
+        validate_round_win_probability(args.p_atk)
     if not Path(args.rounds).exists():
         raise FileNotFoundError(f"{args.rounds} not found - pass --rounds with a Rounds CSV")
+    buys_path = Path(args.buys or RAW_DATA_DIR / "buys_combined.csv")
+    if args.step and args.buys and not buys_path.exists():
+        raise FileNotFoundError(f"{buys_path} not found - pass --buys with a Buys CSV, or leave it out")
     match = load_match_rounds(load_rounds(args.rounds), args.match_id)
+    require_columns(match, {"map"}, "rounds")
     series = win_probability_series(match, args.p_atk)
+    truncated = truncation_message(match)
+    if truncated:
+        print(f"warning: {truncated}", file=sys.stderr)
     team_a, team_b = series.attrs["team_a"], series.attrs["team_b"]
     print(f"{team_a} (A) vs {team_b} (B), {match['map'].iloc[0]}; round-win rate p_atk = {series.attrs['p_atk']:.3f}")
     print("round  score   P(A)     P(B)")
@@ -187,7 +208,7 @@ def _cmd_match(args) -> int:
         plot_win_probability(series, args.out)
         print(f"Plot saved to {args.out}")
     if args.step:
-        buys = load_buys(args.buys) if args.buys and Path(args.buys).exists() else None
+        buys = load_buys(buys_path) if buys_path.exists() else None
         steps = step_through(match, buys)
         print(f"\nround score  {team_a}: credits buy streak | {team_b}: credits buy streak | winner")
         for _, s in steps.iterrows():
@@ -205,7 +226,7 @@ def _cmd_ui(args) -> int:
         print('error: the UI needs Streamlit - install it with: pip install -e ".[ui]"', file=sys.stderr)
         return 2
     app = Path(__file__).resolve().parent / "ui" / "app.py"
-    command = [sys.executable, "-m", "streamlit", "run", str(app)]
+    command = [sys.executable, "-m", "streamlit", "run", str(app), "--server.address", args.host]
     if args.port:
         command += ["--server.port", str(args.port)]
     return subprocess.call(command)
@@ -272,13 +293,14 @@ def build_parser() -> argparse.ArgumentParser:
     m = sub.add_parser("match", help="win-probability graph / step-through for one match")
     m.add_argument("match_id")
     m.add_argument("--rounds", default=str(raw / "rounds_combined.csv"))
-    m.add_argument("--buys", default=str(raw / "buys_combined.csv"), help="optional; adds buy types to --step")
+    m.add_argument("--buys", help="optional; adds buy types to --step")
     m.add_argument("--p-atk", type=float)
     m.add_argument("--out", help="save the win-probability graph to this PNG")
     m.add_argument("--step", action="store_true", help="print credits, buy type and loss streak per round")
     m.set_defaults(func=_cmd_match)
 
     u = sub.add_parser("ui", help="open the Streamlit demo UI")
+    u.add_argument("--host", default="localhost", help="address to listen on (default: localhost; 0.0.0.0 shares it on your network)")
     u.add_argument("--port", type=int, help="port for the local web server (default: Streamlit's own)")
     u.set_defaults(func=_cmd_ui)
     return parser
@@ -288,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (InvalidStateError, FileNotFoundError, ValueError) as err:
+    except (InvalidStateError, OSError, ValueError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from winprob.data.integrity import require_columns
 from winprob.economy.buy_type import classify_buy_type, team_round_loadout
 from winprob.tier1.exact import solve_linear_system
 from winprob.tier1.lookup import exact_win_probability
@@ -27,18 +28,63 @@ def load_match_rounds(rounds: pd.DataFrame, match_id: str) -> pd.DataFrame:
 
     Rounds with no winner (VLR has no record of them) can't move the score,
     so they stop the history there: everything after an unknown round would
-    be a wrong score.
+    be a wrong score. When that cuts the map short, ``attrs["truncation"]``
+    is ``{"round": first round with no winner, "dropped": rounds left out}``;
+    otherwise it is ``None``.
     """
+    require_columns(rounds, {"match_id", "round", "atk_team", "def_team", "winner"}, "rounds")
     m = rounds[rounds["match_id"] == match_id].sort_values("round")
     if m.empty:
         known = sorted(rounds["match_id"].unique())[:5]
         raise ValueError(f"match_id {match_id!r} isn't in the rounds file (first few: {known})")
     unknown = m["winner"].isna()
+    truncation = None
     if unknown.any():
-        m = m.iloc[: int(np.argmax(unknown.to_numpy()))]
+        cut = int(np.argmax(unknown.to_numpy()))
+        if not _map_decided(m.iloc[:cut]):  # rows after the deciding round are no loss
+            truncation = {"round": int(m["round"].iloc[cut]), "dropped": len(m) - cut}
+        if cut == 0 and not unknown.all():
+            raise ValueError(f"match {match_id!r}: round {truncation['round']} has no recorded winner, "
+                             f"so there is no history to show ({truncation['dropped']} rounds dropped)")
+        m = m.iloc[:cut]
     if m.empty:
         raise ValueError(f"match {match_id!r} has no rounds with a recorded winner")
-    return m.reset_index(drop=True)
+    # a gap, a repeat or an unknown winner would make every later score wrong
+    for expected, (rnd, winner) in enumerate(zip(m["round"], m["winner"]), start=1):
+        if rnd != expected:
+            raise ValueError(f"match {match_id!r}: round {rnd} is where round {expected} should be in the rounds file")
+        if winner not in _team_names(m):
+            raise ValueError(f"match {match_id!r}: round {rnd} was won by {winner!r}, not one of {_team_names(m)}")
+    m = m.reset_index(drop=True)
+    m.attrs["truncation"] = truncation
+    return m
+
+
+def truncation_message(match: pd.DataFrame) -> str | None:
+    """What to tell the user when ``load_match_rounds`` cut the match short
+    at a round with no recorded winner, or ``None`` if it didn't."""
+    truncation = match.attrs.get("truncation")
+    if truncation is None:
+        return None
+    shown = len(match)
+    return (f"round {truncation['round']} has no recorded winner, so the history stops before it: "
+            f"{shown} round{'' if shown == 1 else 's'} shown, {truncation['dropped']} dropped.")
+
+
+def _map_decided(match: pd.DataFrame) -> bool:
+    """Whether some team has already won the map within these rounds."""
+    if match.empty:
+        return False
+    team_a, _ = _team_names(match)
+    score_a = score_b = 0
+    for winner in match["winner"]:
+        if winner == team_a:
+            score_a += 1
+        else:
+            score_b += 1
+        if map_winner(score_a, score_b) is not None:
+            return True
+    return False
 
 
 def _team_names(match: pd.DataFrame) -> tuple[str, str]:
@@ -107,9 +153,11 @@ def step_through(match: pd.DataFrame, buys: pd.DataFrame | None = None) -> pd.Da
     Buys loadout, only if ``buys`` is given - spent alone understates a
     team holding saved rifles) and the loss streak it entered the round on.
     """
+    require_columns(match, {"recorded", "atk_spent", "def_spent", "atk_bank", "def_bank"}, "rounds")
     team_a, team_b = _team_names(match)
     loadout = None
     if buys is not None:
+        require_columns(buys, {"match_id"}, "buys")
         loadout = team_round_loadout(buys[buys["match_id"] == match["match_id"].iloc[0]])
         loadout = loadout.set_index(["round", "team"])["loadout"]
 

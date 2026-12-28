@@ -24,9 +24,9 @@ State = tuple[int, int, str, str, int, int]
 
 
 def is_pistol_next(score_a: int, score_b: int) -> bool:
-    """True when the upcoming round is round 13 - a pistol round, where
+    """True when the upcoming round is round 1 or 13 - a pistol round, where
     buy type doesn't apply and the round is a coin flip (project spec)."""
-    return score_a + score_b == ROUNDS_PER_HALF
+    return score_a + score_b in (0, ROUNDS_PER_HALF)
 
 
 def _next_buy_and_streak(won: bool, prior_streak: int, pistol_next: bool) -> tuple[int, dict[str, float]]:

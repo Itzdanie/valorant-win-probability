@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from winprob.numerics.gauss_seidel import gauss_seidel
 from winprob.tier2.exact import solve_tier2, win_probability_from_start
 from winprob.tier2.monte_carlo import _draw_next_buy_types, simulate_win_probability
 from winprob.tier2.states import all_states, boundary_value, equation_terms
@@ -82,6 +83,32 @@ def test_solve_tier2_converges_within_a_reasonable_number_of_iterations(tier2_ta
     assert n_iter < 500  # didn't hit the iteration cap
 
 
+def test_solve_tier2_sweeps_backward_from_high_scores(tier2_table):
+    # Every round raises a score, so solving high scores first needs one sweep
+    # plus one to confirm. Sweeping low scores first took 24.
+    table, n_iter = tier2_table
+    assert n_iter <= 3
+
+    # The order must only affect speed: solve the same system low scores first
+    # and compare every state.
+    states = all_states()
+    index = {state: i for i, state in enumerate(states)}
+    neighbors = [[] for _ in states]
+    constants = np.zeros(len(states))
+    for state, i in index.items():
+        for next_state, weight in equation_terms(state):
+            boundary = boundary_value(next_state[0], next_state[1])
+            if boundary is None:
+                neighbors[i].append((index[next_state], weight))
+            else:
+                constants[i] += weight * boundary
+    forward, _ = gauss_seidel(neighbors, constants, tol=1e-15)
+
+    assert table.keys() == index.keys()
+    solved = np.array([table[state] for state in states])
+    assert np.max(np.abs(solved - forward)) <= 1e-12
+
+
 def test_solve_tier2_probabilities_are_bounded(tier2_table):
     table, _ = tier2_table
     for state in SAMPLE_STATES:
@@ -122,3 +149,10 @@ def test_monte_carlo_overtime_matches_exact_within_four_standard_errors(tier2_ta
     p_hat, _, _ = simulate_win_probability(*state, n, np.random.default_rng(0))
 
     assert abs(p_hat - exact) < 4 * np.sqrt(exact * (1 - exact) / n)
+
+
+def test_monte_carlo_overtime_ignores_buys_and_streaks_carried_into_12_12():
+    # both teams get the same fixed credits, so even a lopsided state is a coin flip
+    n = 100_000
+    p_hat, _, _ = simulate_win_probability(12, 12, "Full buy", "Eco", 0, 3, n, np.random.default_rng(0))
+    assert abs(p_hat - 0.5) < 4 * np.sqrt(0.25 / n)

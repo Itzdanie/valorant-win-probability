@@ -40,11 +40,15 @@ def _design_matrix(
 def fit_round_win_model(table: pd.DataFrame) -> dict:
     """Fit the round-win model by Newton's method on ``table`` (as built by
     :func:`winprob.regression.dataset.build_training_table`)."""
+    if table.empty:
+        raise ValueError("no rounds left to fit: check the tiers, and that both files cover the same matches")
     map_levels = sorted(table["map"].unique())
     X, feature_names = _design_matrix(table, map_levels)
     y = table["atk_won"].to_numpy(dtype=float)
 
     beta, n_iter, history = fit_newton(X, y)
+    if not np.isfinite(beta).all():
+        raise ValueError(f"the model can't be fitted on {len(table):,} round(s): too few, or all alike")
     return {
         "beta": beta,
         "feature_names": feature_names,

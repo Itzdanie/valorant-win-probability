@@ -7,6 +7,8 @@ from __future__ import annotations
 import numpy as np
 
 from winprob.economy.buy_type import BUY_TYPES
+from winprob.numerics.confidence import wilson_interval
+from winprob.next_round import split_playouts
 from winprob.tier1.states import ROUNDS_PER_HALF, WIN_SCORE, map_winner
 from winprob.tier2.economy_data import (
     AFTER_LOSS_BUY_DIST,
@@ -15,8 +17,6 @@ from winprob.tier2.economy_data import (
     POST_PISTOL_BUY_DIST,
     ROUND_WIN_RATE,
 )
-
-Z_95 = 1.959963984540054
 
 _BUY_INDEX = {buy_type: i for i, buy_type in enumerate(BUY_TYPES)}
 _ROUND_WIN_MATRIX = np.array(
@@ -79,13 +79,18 @@ def simulate_win_probability(
     streak_b: int,
     n: int,
     rng: np.random.Generator,
-) -> tuple[float, float, float]:
+    with_next_round: bool = False,
+) -> tuple:
     """Estimate P(team A wins the map) from a Tier 2 state over ``n``
     simulated playouts. Returns ``(p_hat, ci_low, ci_high)``.
+
+    With ``with_next_round=True`` a fourth value is returned: the same playouts
+    split by who won their first round (see :mod:`winprob.next_round`), or
+    ``None`` if the map is over or every playout's first round went the same way.
     """
     winner = map_winner(score_a, score_b)
     if winner is not None:
-        return winner, winner, winner
+        return (winner, winner, winner, None) if with_next_round else (winner, winner, winner)
 
     sa = np.full(n, score_a, dtype=np.int64)
     sb = np.full(n, score_b, dtype=np.int64)
@@ -96,6 +101,7 @@ def simulate_win_probability(
 
     a_wins = np.zeros(n, dtype=bool)
     active = np.ones(n, dtype=bool)
+    a_won_next = None  # who won each playout's first round
 
     while active.any():
         idx = np.flatnonzero(active)
@@ -107,6 +113,8 @@ def simulate_win_probability(
 
         p_a_round = np.where(pistol | overtime, 0.5, _ROUND_WIN_MATRIX[buy_a_idx[idx], buy_b_idx[idx]])
         a_wins_round = rng.random(idx.size) < p_a_round
+        if a_won_next is None:  # first pass: every playout is active
+            a_won_next = a_wins_round
 
         new_buy_a, new_streak_a = _draw_next_buy_types(rng, a_wins_round, streak_a_arr[idx], pistol)
         new_buy_b, new_streak_b = _draw_next_buy_types(rng, ~a_wins_round, streak_b_arr[idx], pistol)
@@ -129,7 +137,7 @@ def simulate_win_probability(
         active[decided_idx] = False
 
     p_hat = float(a_wins.mean())
-    se = float(np.sqrt(p_hat * (1.0 - p_hat) / n))
-    ci_low = max(0.0, p_hat - Z_95 * se)
-    ci_high = min(1.0, p_hat + Z_95 * se)
+    ci_low, ci_high = wilson_interval(p_hat, n)
+    if with_next_round:
+        return p_hat, ci_low, ci_high, split_playouts(a_wins, a_won_next)
     return p_hat, ci_low, ci_high

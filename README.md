@@ -29,11 +29,13 @@ pip install -e ".[dev,ui]"   # drop ",ui" if you don't need the web UI
 ```bash
 winprob ui                   # opens the app in your browser (http://localhost:8501)
 winprob ui --port 8600       # pick a different port
+winprob ui --host 0.0.0.0    # let other devices on your network open it
 ```
 
 The UI runs the same engine as the commands below. The **Game state** tab takes a
 game state (score, side, map, buy types or credits, agents and ready ults) and
-shows each team's win probability for Tier 1, 2 or 3. The **Match history** tab loads a
+shows each team's win probability for Tier 1, 2 or 3, plus what the next round is
+worth (your map chance if you win it, if you lose it, and the swing). The **Match history** tab loads a
 match from `data/raw/` and plots the win probability after every round. The
 `ui` extra installs Streamlit (1.67 or newer).
 
