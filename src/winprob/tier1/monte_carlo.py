@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from winprob.tier1.overtime import ENDLESS_OVERTIME
 from winprob.tier1.states import ROUNDS_PER_HALF, Side, WIN_SCORE, map_winner
 
 Z_95 = 1.959963984540054  # two-sided 95% normal quantile
@@ -60,6 +61,8 @@ def simulate_win_probability(
     while active.any():
         idx = np.flatnonzero(active)
         total = sa[idx] + sb[idx]
+        if p_atk in (0.0, 1.0) and ((sa[idx] == sb[idx]) & (total >= 2 * ROUNDS_PER_HALF)).any():
+            raise ValueError(ENDLESS_OVERTIME.format(p_atk=p_atk))
         p_round = _round_win_prob_a(total, p_half1_a, p_half2_a)
 
         wins_round = rng.random(idx.size) < p_round

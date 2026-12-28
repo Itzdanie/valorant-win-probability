@@ -24,6 +24,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from winprob.economy.constants import TEAM_OVERTIME_ROUND_CREDITS, TEAM_PISTOL_ROUND_CREDITS
+from winprob.tier1.overtime import ENDLESS_OVERTIME
 from winprob.tier1.states import ROUNDS_PER_HALF, WIN_SCORE, Side, map_winner
 from winprob.tier3.buy_defaults import BUY_HABITS, LOADOUT_CURVE
 from winprob.tier3.economy_sim import (
@@ -224,6 +225,8 @@ def simulate_win_probability(
         else:
             # matches Tier 1 exactly when this toggle is off (Requirement 7):
             # Tier 1 has no pistol-round special case, so neither does this.
+            if p_atk in (0.0, 1.0) and (overtime & (sa[idx] == sb[idx])).any():
+                raise ValueError(ENDLESS_OVERTIME.format(p_atk=p_atk))
             p_a_wins_round = np.where(a_is_atk, p_atk, 1.0 - p_atk)
 
         a_wins_round = rng.random(idx.size) < p_a_wins_round

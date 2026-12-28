@@ -149,3 +149,10 @@ def test_monte_carlo_overtime_matches_exact_within_four_standard_errors(tier2_ta
     p_hat, _, _ = simulate_win_probability(*state, n, np.random.default_rng(0))
 
     assert abs(p_hat - exact) < 4 * np.sqrt(exact * (1 - exact) / n)
+
+
+def test_monte_carlo_overtime_ignores_buys_and_streaks_carried_into_12_12():
+    # both teams get the same fixed credits, so even a lopsided state is a coin flip
+    n = 100_000
+    p_hat, _, _ = simulate_win_probability(12, 12, "Full buy", "Eco", 0, 3, n, np.random.default_rng(0))
+    assert abs(p_hat - 0.5) < 4 * np.sqrt(0.25 / n)
