@@ -21,6 +21,7 @@ from winprob.economy.buy_type import BUY_TYPES, classify_buy_type
 from winprob.reporting.match import (
     load_match_rounds,
     step_through,
+    truncation_message,
     win_probability_figure,
     win_probability_series,
 )
@@ -349,6 +350,9 @@ def match_tab() -> None:
     except (ValueError, InvalidStateError) as err:
         st.error(str(err))
         return
+    truncated = truncation_message(match)
+    if truncated:
+        st.warning(truncated[0].upper() + truncated[1:])
     team_a, team_b = series.attrs["team_a"], series.attrs["team_b"]
     st.pyplot(win_probability_figure(series), width=800)
     st.write(f"Team A is {team_a} (it attacked round 1); Team B is {team_b}.")

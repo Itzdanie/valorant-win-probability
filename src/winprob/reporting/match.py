@@ -27,18 +27,56 @@ def load_match_rounds(rounds: pd.DataFrame, match_id: str) -> pd.DataFrame:
 
     Rounds with no winner (VLR has no record of them) can't move the score,
     so they stop the history there: everything after an unknown round would
-    be a wrong score.
+    be a wrong score. When that cuts the map short, ``attrs["truncation"]``
+    is ``{"round": first round with no winner, "dropped": rounds left out}``;
+    otherwise it is ``None``.
     """
     m = rounds[rounds["match_id"] == match_id].sort_values("round")
     if m.empty:
         known = sorted(rounds["match_id"].unique())[:5]
         raise ValueError(f"match_id {match_id!r} isn't in the rounds file (first few: {known})")
     unknown = m["winner"].isna()
+    truncation = None
     if unknown.any():
-        m = m.iloc[: int(np.argmax(unknown.to_numpy()))]
+        cut = int(np.argmax(unknown.to_numpy()))
+        if not _map_decided(m.iloc[:cut]):  # rows after the deciding round are no loss
+            truncation = {"round": int(m["round"].iloc[cut]), "dropped": len(m) - cut}
+        if cut == 0 and not unknown.all():
+            raise ValueError(f"match {match_id!r}: round {truncation['round']} has no recorded winner, "
+                             f"so there is no history to show ({truncation['dropped']} rounds dropped)")
+        m = m.iloc[:cut]
     if m.empty:
         raise ValueError(f"match {match_id!r} has no rounds with a recorded winner")
-    return m.reset_index(drop=True)
+    m = m.reset_index(drop=True)
+    m.attrs["truncation"] = truncation
+    return m
+
+
+def truncation_message(match: pd.DataFrame) -> str | None:
+    """What to tell the user when ``load_match_rounds`` cut the match short
+    at a round with no recorded winner, or ``None`` if it didn't."""
+    truncation = match.attrs.get("truncation")
+    if truncation is None:
+        return None
+    shown = len(match)
+    return (f"round {truncation['round']} has no recorded winner, so the history stops before it: "
+            f"{shown} round{'' if shown == 1 else 's'} shown, {truncation['dropped']} dropped.")
+
+
+def _map_decided(match: pd.DataFrame) -> bool:
+    """Whether some team has already won the map within these rounds."""
+    if match.empty:
+        return False
+    team_a, _ = _team_names(match)
+    score_a = score_b = 0
+    for winner in match["winner"]:
+        if winner == team_a:
+            score_a += 1
+        else:
+            score_b += 1
+        if map_winner(score_a, score_b) is not None:
+            return True
+    return False
 
 
 def _team_names(match: pd.DataFrame) -> tuple[str, str]:

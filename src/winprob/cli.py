@@ -171,6 +171,7 @@ def _cmd_match(args) -> int:
         load_match_rounds,
         plot_win_probability,
         step_through,
+        truncation_message,
         win_probability_series,
     )
 
@@ -178,6 +179,9 @@ def _cmd_match(args) -> int:
         raise FileNotFoundError(f"{args.rounds} not found - pass --rounds with a Rounds CSV")
     match = load_match_rounds(load_rounds(args.rounds), args.match_id)
     series = win_probability_series(match, args.p_atk)
+    truncated = truncation_message(match)
+    if truncated:
+        print(f"warning: {truncated}", file=sys.stderr)
     team_a, team_b = series.attrs["team_a"], series.attrs["team_b"]
     print(f"{team_a} (A) vs {team_b} (B), {match['map'].iloc[0]}; round-win rate p_atk = {series.attrs['p_atk']:.3f}")
     print("round  score   P(A)     P(B)")

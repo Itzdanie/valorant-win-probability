@@ -193,6 +193,39 @@ def test_history_stops_at_a_round_with_no_recorded_winner():
     assert list(match["round"]) == [1, 2]
 
 
+def _match_missing_round_6():
+    """A 21-round match (Alpha 13-8) whose round 6 has no winner."""
+    rows = _match_rows(["Alpha", "Beta"] * 8 + ["Alpha"] * 5)
+    rows.loc[5, "winner"] = np.nan
+    return rows
+
+
+def test_truncation_at_a_missing_winner_is_recorded_on_the_match():
+    match = load_match_rounds(_match_missing_round_6(), "m1")
+    assert list(match["round"]) == [1, 2, 3, 4, 5]
+    assert match.attrs["truncation"] == {"round": 6, "dropped": 16}  # round 6 and the 15 after it
+
+
+def test_truncation_counts_only_the_requested_match():
+    rows = pd.concat([_match_missing_round_6(), _match_rows(["Alpha", "Beta"], match_id="m2")])
+    assert load_match_rounds(rows, "m1").attrs["truncation"] == {"round": 6, "dropped": 16}
+    assert load_match_rounds(rows, "m2").attrs["truncation"] is None
+
+
+def test_a_fully_recorded_match_is_not_marked_truncated():
+    match = load_match_rounds(_match_rows(["Alpha", "Beta"] * 8 + ["Alpha"] * 5), "m1")
+    assert len(match) == 21
+    assert match.attrs["truncation"] is None
+
+
+def test_a_missing_winner_after_the_map_was_decided_is_not_truncation():
+    rows = _match_rows(["Alpha"] * 13 + ["Beta"])  # 13-0, then a stray extra row
+    rows.loc[13, "winner"] = np.nan
+    match = load_match_rounds(rows, "m1")
+    assert len(match) == 13
+    assert match.attrs["truncation"] is None
+
+
 def test_unknown_match_id_is_explained():
     with pytest.raises(ValueError, match="isn't in the rounds file"):
         load_match_rounds(_match_rows(["Alpha"]), "nope")
@@ -243,3 +276,39 @@ def test_match_command_end_to_end_from_a_csv(capsys, tmp_path):
     assert len(load_rounds(csv)) == 4
     code, _, err = run(capsys, "match", "zzz", "--rounds", str(csv))
     assert code == 2 and "isn't in the rounds file" in err
+
+
+def test_match_command_warns_when_a_missing_winner_cuts_the_match_short(capsys, tmp_path):
+    csv = tmp_path / "rounds.csv"
+    _match_missing_round_6().to_csv(csv, index=False)
+    code, out, err = run(capsys, "match", "m1", "--rounds", str(csv))
+    assert code == 0
+    assert out.splitlines()[-1].split()[0] == "5"  # the table still stops at round 5
+    assert "warning: round 6 has no recorded winner" in err
+    assert "5 rounds shown, 16 dropped" in err
+
+
+def test_match_command_does_not_warn_for_a_fully_recorded_match(capsys, tmp_path):
+    csv = tmp_path / "rounds.csv"
+    _match_rows(["Alpha", "Beta"] * 8 + ["Alpha"] * 5).to_csv(csv, index=False)
+    code, out, err = run(capsys, "match", "m1", "--rounds", str(csv))
+    assert code == 0 and err == ""
+    assert "no recorded winner" not in out
+
+
+def test_match_command_names_the_round_when_the_first_round_has_no_winner(capsys, tmp_path):
+    rows = _match_rows(["Alpha", "Beta", "Alpha", "Alpha"])
+    rows.loc[0, "winner"] = np.nan
+    csv = tmp_path / "rounds.csv"
+    rows.to_csv(csv, index=False)
+    code, out, err = run(capsys, "match", "m1", "--rounds", str(csv))
+    assert code == 2 and out == ""
+    assert "round 1 has no recorded winner" in err
+    assert "no history to show" in err and "4 rounds dropped" in err
+
+
+def test_a_match_with_no_winners_at_all_keeps_its_own_error():
+    rows = _match_rows(["Alpha", "Beta"])
+    rows["winner"] = np.nan
+    with pytest.raises(ValueError, match="has no rounds with a recorded winner"):
+        load_match_rounds(rows, "m1")

@@ -160,9 +160,9 @@ def test_tier_3_run_is_disabled_until_five_agents_are_picked():
     assert any("pick exactly five" in w.value for w in at.warning)
 
 
-def _write_match(path: Path) -> None:
+def _write_match(path: Path, winners=("Alpha", "Beta", "Alpha", "Alpha")) -> None:
     rows = []
-    for i, w in enumerate(["Alpha", "Beta", "Alpha", "Alpha"], start=1):
+    for i, w in enumerate(winners, start=1):
         rows.append(
             {"match_id": "m1", "date": "2026-01-01", "map": "bind", "round": i,
              "atk_team": "Alpha", "def_team": "Beta", "winner": w, "recorded": 1,
@@ -178,6 +178,7 @@ def test_match_tab_graphs_a_match_and_explains_a_missing_file_or_id(tmp_path):
     at.text_input(key="rounds_path").set_value(str(csv)).run()
     at.text_input(key="match_id").set_value("m1").run()
     assert not at.exception and not at.error
+    assert not at.warning  # every round has a winner
     assert len(at.dataframe) == 1  # the round-by-round table
     # one win % per round, taken after that round (Alpha wins, loses, wins, wins)
     assert list(at.dataframe[0].value["Alpha win % after"]) == [57.6, 49.0, 56.9, 65.0]
@@ -185,6 +186,19 @@ def test_match_tab_graphs_a_match_and_explains_a_missing_file_or_id(tmp_path):
     assert any("isn't in the rounds file" in e.value for e in at.error)
     at.text_input(key="rounds_path").set_value(str(tmp_path / "missing.csv")).run()
     assert any("not found" in w.value for w in at.warning)
+
+
+def test_match_tab_warns_when_a_missing_winner_cuts_the_match_short(tmp_path):
+    csv = tmp_path / "rounds.csv"
+    _write_match(csv, ["Alpha", "Beta", None, "Alpha", "Alpha"])
+    at = fresh()
+    at.text_input(key="rounds_path").set_value(str(csv)).run()
+    at.text_input(key="match_id").set_value("m1").run()
+    assert not at.exception and not at.error
+    assert len(at.dataframe[0].value) == 2  # the rounds before the gap are still shown
+    [warning] = at.warning
+    assert "Round 3 has no recorded winner" in warning.value
+    assert "2 rounds shown, 3 dropped" in warning.value
 
 
 def test_ui_command_launches_streamlit_on_the_app_file(monkeypatch):
