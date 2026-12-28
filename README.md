@@ -29,6 +29,7 @@ pip install -e ".[dev,ui]"   # drop ",ui" if you don't need the web UI
 ```bash
 winprob ui                   # opens the app in your browser (http://localhost:8501)
 winprob ui --port 8600       # pick a different port
+winprob ui --host 0.0.0.0    # let other devices on your network open it
 ```
 
 The UI runs the same engine as the commands below. The **Game state** tab takes a

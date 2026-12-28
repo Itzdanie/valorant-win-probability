@@ -205,7 +205,7 @@ def _cmd_ui(args) -> int:
         print('error: the UI needs Streamlit - install it with: pip install -e ".[ui]"', file=sys.stderr)
         return 2
     app = Path(__file__).resolve().parent / "ui" / "app.py"
-    command = [sys.executable, "-m", "streamlit", "run", str(app)]
+    command = [sys.executable, "-m", "streamlit", "run", str(app), "--server.address", args.host]
     if args.port:
         command += ["--server.port", str(args.port)]
     return subprocess.call(command)
@@ -279,6 +279,7 @@ def build_parser() -> argparse.ArgumentParser:
     m.set_defaults(func=_cmd_match)
 
     u = sub.add_parser("ui", help="open the Streamlit demo UI")
+    u.add_argument("--host", default="localhost", help="address to listen on (default: localhost; 0.0.0.0 shares it on your network)")
     u.add_argument("--port", type=int, help="port for the local web server (default: Streamlit's own)")
     u.set_defaults(func=_cmd_ui)
     return parser
