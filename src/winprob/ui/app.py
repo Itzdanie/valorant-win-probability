@@ -353,13 +353,25 @@ def game_state_tab() -> None:
 
 # --- match history ---------------------------------------------------------------------
 
-@st.cache_data(show_spinner="Reading the rounds file...")
-def _load_rounds(path: str):
+def _file_signature(path: str) -> tuple[int, int] | None:
+    """Modification time and size, or None if the file isn't there."""
+    try:
+        stat = Path(path).stat()
+    except (OSError, ValueError):  # ValueError: not a valid path at all
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
+# ``signature`` is only there to be part of the cache key, so a CSV replaced at the
+# same path is read again. Don't give it a leading underscore: Streamlit leaves such
+# arguments out of the key. One entry each, so replaced (large) files aren't kept.
+@st.cache_data(show_spinner="Reading the rounds file...", max_entries=1)
+def _load_rounds(path: str, signature: tuple[int, int]):
     return load_rounds(path)
 
 
-@st.cache_data(show_spinner="Reading the (large) buys file...")
-def _load_buys(path: str):
+@st.cache_data(show_spinner="Reading the (large) buys file...", max_entries=1)
+def _load_buys(path: str, signature: tuple[int, int]):
     return load_buys(path)
 
 
@@ -371,16 +383,18 @@ def match_tab() -> None:
     use_buys = st.checkbox("Show buy types (loads the large Buys file)", key="use_buys")
     if not match_id:
         return
-    if not Path(rounds_path).exists():
+    rounds_signature = _file_signature(rounds_path)
+    if rounds_signature is None:
         st.warning(f"{rounds_path} not found.")
         return
     try:
-        match = load_match_rounds(_load_rounds(rounds_path), match_id)
+        match = load_match_rounds(_load_rounds(rounds_path, rounds_signature), match_id)
         series = win_probability_series(match)
         buys = None
         if use_buys:
             buys_path = str(RAW_DATA_DIR / "buys_combined.csv")
-            buys = _load_buys(buys_path) if Path(buys_path).exists() else None
+            buys_signature = _file_signature(buys_path)
+            buys = _load_buys(buys_path, buys_signature) if buys_signature is not None else None
             if buys is None:
                 st.warning(f"{buys_path} not found, so buy types are left out.")
         steps = step_through(match, buys)

@@ -2,6 +2,7 @@
 a thin layer over winprob.predict, so these check wiring and error display,
 not the modeling (covered by the other test files)."""
 
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -390,6 +391,80 @@ def test_match_tab_warns_when_a_missing_winner_cuts_the_match_short(tmp_path):
     [warning] = at.warning
     assert "Round 3 has no recorded winner" in warning.value
     assert "2 rounds shown, 3 dropped" in warning.value
+
+
+def _write_buys(path: Path, gun: str) -> None:
+    rows = [{"match_id": "m1", "date": "2026-01-01", "round": 2, "player": f"p{i}", "team": "Alpha",
+             "gun": gun, "armor": "", "spent": 0.0, "bank": 0.0} for i in range(5)]
+    pd.DataFrame(rows).to_csv(path, index=False)
+
+
+def _open_match(rounds_csv: Path) -> AppTest:
+    at = fresh()
+    at.text_input(key="rounds_path").set_value(str(rounds_csv)).run()
+    at.text_input(key="match_id").set_value("m1").run()
+    assert not at.exception and not at.error
+    return at
+
+
+def test_match_tab_reloads_a_rounds_csv_replaced_at_the_same_path(tmp_path):
+    csv = tmp_path / "rounds.csv"
+    _write_match(csv, ["Alpha", "Beta", "Alpha", "Alpha"])
+    at = _open_match(csv)
+    assert list(at.dataframe[0].value["winner"]) == ["Alpha", "Beta", "Alpha", "Alpha"]
+
+    # same size as before, so only the modification time gives the change away
+    before = csv.stat()
+    _write_match(csv, ["Beta", "Alpha", "Alpha", "Alpha"])
+    os.utime(csv, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+    assert csv.stat().st_size == before.st_size
+
+    at.run()
+    assert not at.exception and not at.error
+    assert list(at.dataframe[0].value["winner"]) == ["Beta", "Alpha", "Alpha", "Alpha"]
+    new_session = _open_match(csv)
+    assert list(new_session.dataframe[0].value["winner"]) == ["Beta", "Alpha", "Alpha", "Alpha"]
+
+
+def test_match_tab_reloads_a_buys_csv_replaced_at_the_same_path(tmp_path, monkeypatch):
+    # app.py re-imports this name on every script run, so patching it at the source is enough
+    monkeypatch.setattr("winprob.data.loading.RAW_DATA_DIR", tmp_path)
+    rounds_csv, buys_csv = tmp_path / "rounds_combined.csv", tmp_path / "buys_combined.csv"
+    _write_match(rounds_csv)
+    _write_buys(buys_csv, "classic")
+    at = _open_match(rounds_csv)
+    at.checkbox(key="use_buys").check().run()
+    assert not at.exception and not at.error and not at.warning
+    assert at.dataframe[0].value["buy_a"][1] == "Eco"
+
+    # different size but the same modification time, as when a copy keeps timestamps
+    before = buys_csv.stat()
+    _write_buys(buys_csv, "vandal")
+    os.utime(buys_csv, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert buys_csv.stat().st_size != before.st_size
+
+    at.run()
+    assert not at.exception and not at.error
+    assert at.dataframe[0].value["buy_a"][1] == "Semi-buy"
+
+
+def test_match_tab_warns_about_missing_csvs_and_picks_them_up_once_they_appear(tmp_path, monkeypatch):
+    monkeypatch.setattr("winprob.data.loading.RAW_DATA_DIR", tmp_path)
+    rounds_csv, buys_csv = tmp_path / "rounds_combined.csv", tmp_path / "buys_combined.csv"
+    at = _open_match(rounds_csv)
+    assert [w.value for w in at.warning] == [f"{rounds_csv} not found."]
+    assert not at.dataframe
+
+    _write_match(rounds_csv)
+    at.checkbox(key="use_buys").check().run()
+    assert not at.exception and not at.error
+    assert [w.value for w in at.warning] == [f"{buys_csv} not found, so buy types are left out."]
+    assert at.dataframe[0].value["buy_a"][1] == "-"
+
+    _write_buys(buys_csv, "vandal")
+    at.run()
+    assert not at.exception and not at.error and not at.warning
+    assert at.dataframe[0].value["buy_a"][1] == "Semi-buy"
 
 
 def test_ui_command_launches_streamlit_on_the_app_file(monkeypatch):
