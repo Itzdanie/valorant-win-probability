@@ -147,7 +147,9 @@ def test_step_through_names_missing_columns():
 
 
 def test_a_folder_given_as_a_csv_is_explained(capsys, tmp_path):
-    assert "Is a directory" in rejected(capsys, "match", "vlr-fx-1", "--rounds", str(tmp_path))
+    error = rejected(capsys, "match", "vlr-fx-1", "--rounds", str(tmp_path))
+    assert "Is a directory" in error or "Permission denied" in error  # Windows says the latter
+    assert tmp_path.name in error
 
 
 def test_match_rows_that_would_give_a_wrong_score_are_rejected():
