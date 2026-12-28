@@ -7,6 +7,7 @@ from __future__ import annotations
 import numpy as np
 
 from winprob.economy.buy_type import BUY_TYPES
+from winprob.numerics.confidence import wilson_interval
 from winprob.tier1.states import ROUNDS_PER_HALF, WIN_SCORE, map_winner
 from winprob.tier2.economy_data import (
     AFTER_LOSS_BUY_DIST,
@@ -15,8 +16,6 @@ from winprob.tier2.economy_data import (
     POST_PISTOL_BUY_DIST,
     ROUND_WIN_RATE,
 )
-
-Z_95 = 1.959963984540054
 
 _BUY_INDEX = {buy_type: i for i, buy_type in enumerate(BUY_TYPES)}
 _ROUND_WIN_MATRIX = np.array(
@@ -129,7 +128,5 @@ def simulate_win_probability(
         active[decided_idx] = False
 
     p_hat = float(a_wins.mean())
-    se = float(np.sqrt(p_hat * (1.0 - p_hat) / n))
-    ci_low = max(0.0, p_hat - Z_95 * se)
-    ci_high = min(1.0, p_hat + Z_95 * se)
+    ci_low, ci_high = wilson_interval(p_hat, n)
     return p_hat, ci_low, ci_high
