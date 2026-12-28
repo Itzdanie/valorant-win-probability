@@ -160,6 +160,149 @@ def test_tier_3_run_is_disabled_until_five_agents_are_picked():
     assert any("pick exactly five" in w.value for w in at.warning)
 
 
+# --- switching tiers -------------------------------------------------------------------
+
+@pytest.fixture
+def widget_warnings(monkeypatch) -> list[str]:
+    """Streamlit logs (once per process, not on the page) when a widget has both a
+    default and a session-state value. Collect those messages for this test."""
+    from streamlit.elements.lib import policies
+
+    seen: list[str] = []
+    monkeypatch.setattr(policies, "_shown_default_value_warning", False)
+    monkeypatch.setattr(policies._LOGGER, "warning", lambda msg, *args: seen.append(msg % args))
+    return seen
+
+
+def switch(at: AppTest, *tiers: int) -> None:
+    """Click through the given tiers; every stop must render without an error."""
+    for tier in tiers:
+        at.segmented_control(key="tier").set_value(tier).run()
+        assert not at.exception and not at.error
+
+
+def set_inputs(at: AppTest, kind: str, values: dict) -> None:
+    for key, value in values.items():
+        getattr(at, kind)(key=key).set_value(value).run()
+
+
+def shown_inputs(at: AppTest, kind: str, keys) -> dict:
+    """What the rendered widgets show (not just what session state holds)."""
+    return {key: getattr(at, kind)(key=key).value for key in keys}
+
+
+@pytest.mark.parametrize("detour", [(2,), (1,), (2, 1, 2)])
+def test_tier_3_inputs_survive_a_visit_to_another_tier(detour, widget_warnings):
+    at = fresh()
+    switch(at, 3)
+    numbers = {"bank_a": 7500, "bank_b": 12000, "seed": 42}
+    picks = {"surv_a": 2, "surv_b": 4, "t3_streak_a": 1, "t3_streak_b": 3,
+             "ults_a": 2, "ults_b": 5, "n": 1000}
+    set_inputs(at, "number_input", numbers)
+    set_inputs(at, "segmented_control", picks)
+    switch(at, *detour, 3)
+    assert shown_inputs(at, "number_input", numbers) == numbers
+    assert shown_inputs(at, "segmented_control", picks) == picks
+    set_inputs(at, "number_input", {"bank_a": 9000})  # a second edit isn't undone either
+    switch(at, *detour, 3)
+    assert at.number_input(key="bank_a").value == 9000
+    assert widget_warnings == []
+
+
+def test_tier_3_agent_picker_survives_a_visit_to_another_tier(widget_warnings):
+    at = fresh()
+    switch(at, 3)
+    set_inputs(at, "segmented_control", {"n": 1000, "ults_b": 3})
+    at.checkbox(key="a_named").set_value(True).run()
+    lineup = {"picked": ["viper", "raze", "jett", "sova", "cypher"], "ready": ["viper"]}
+    at.session_state["a_agents"] = {"lineup": lineup}
+    at.run()
+    switch(at, 2, 1, 3)
+    assert at.checkbox(key="a_named").value is True
+    assert at.checkbox(key="b_named").value is False
+    assert at.session_state["a_agents"]["lineup"] == lineup
+    assert at.segmented_control(key="ults_b").value == 3
+    at.button(key="run").click().run()
+    assert not at.exception and not at.error
+    assert widget_warnings == []
+
+
+def test_tier_2_inputs_survive_a_visit_to_another_tier(widget_warnings):
+    at = fresh()
+    picks = {"buy_a": "Eco", "buy_b": "Semi-buy", "streak_a": 2, "streak_b": 1}
+    set_inputs(at, "segmented_control", picks)
+    before = metrics(at)
+    for detour in (1, 3):
+        switch(at, detour, 2)
+        assert shown_inputs(at, "segmented_control", picks) == picks
+        assert metrics(at) == before
+    assert widget_warnings == []
+
+
+def test_tier_1_inputs_and_method_survive_a_visit_to_another_tier(widget_warnings):
+    at = fresh()
+    switch(at, 1)
+    at.checkbox(key="auto_p").set_value(False).run()
+    at.slider(key="p_atk").set_value(0.6).run()
+    before = metrics(at)
+    for detour in (2, 3):
+        switch(at, detour, 1)
+        assert at.checkbox(key="auto_p").value is False
+        assert at.slider(key="p_atk").value == 0.6
+        assert metrics(at) == before
+    picks = {"method": "both", "n": 1000}
+    set_inputs(at, "segmented_control", picks)
+    at.number_input(key="seed").set_value(7).run()
+    for detour in (2, 3):
+        switch(at, detour, 1)
+        assert shown_inputs(at, "segmented_control", picks) == picks
+        assert at.number_input(key="seed").value == 7
+    assert widget_warnings == []
+
+
+def test_switching_through_every_tier_raises_no_warnings(widget_warnings):
+    at = fresh()
+    for tier in (3, 2, 1, 3, 1, 2):
+        switch(at, tier)
+        assert not at.warning
+    assert widget_warnings == []
+
+
+def test_switching_tier_never_shows_the_other_tiers_result():
+    at = fresh()
+    exact = metrics(at)  # Tier 2 exact runs by itself
+    assert exact
+    switch(at, 3)
+    assert metrics(at) == {} and len(at.subheader) == 0
+    assert any("press Run" in i.value for i in at.info)
+    assert not at.warning  # nothing was run in Tier 3, so nothing is stale
+
+    at.segmented_control(key="n").set_value(1000).run()
+    at.button(key="run").click().run()
+    tier_3 = metrics(at)
+    assert tier_3 and any(s.value.startswith("Monte Carlo") for s in at.subheader)
+
+    switch(at, 2)
+    assert metrics(at) == exact and [s.value for s in at.subheader] == ["Exact"]
+
+    switch(at, 3)  # Tier 3's own answer is still current
+    assert metrics(at) == tier_3 and not at.warning
+
+
+def test_a_tiers_result_is_flagged_if_the_score_changed_while_it_was_hidden():
+    at = fresh()
+    at.segmented_control(key="tier").set_value(3).run()
+    at.segmented_control(key="n").set_value(1000).run()
+    at.button(key="run").click().run()
+    tier_3 = metrics(at)
+    at.segmented_control(key="tier").set_value(2).run()
+    at.number_input(key="score_a").set_value(6).run()
+    assert not at.warning
+    at.segmented_control(key="tier").set_value(3).run()
+    assert metrics(at) == tier_3
+    assert any("inputs changed" in w.value for w in at.warning)
+
+
 def _write_match(path: Path) -> None:
     rows = []
     for i, w in enumerate(["Alpha", "Beta", "Alpha", "Alpha"], start=1):
