@@ -44,6 +44,15 @@ ROLE_NAMES = {"ctrl": "Controllers", "duel": "Duelists", "init": "Initiators", "
 DEFAULT_AGENTS = ["omen", "raze", "jett", "sova", "cypher"]
 BUY_RULE = "Eco under 5k, Semi-eco under 10k, Semi-buy under 15k, Full buy from 15k (team total)."
 TEAMS = {"a": "Your team", "b": "Enemy team"}
+# Starting values of the inputs that only some models or methods show. They live here, not in each
+# widget's default=, because Streamlit warns when a widget has both a default and a stored value.
+INPUT_DEFAULTS = {
+    "method": "exact", "n": 100_000, "seed": 0,
+    "auto_p": True, "p_atk": 0.50,
+    **{f"{name}_{team}": value for team in TEAMS for name, value in {
+        "buy": "Full buy", "streak": 0, "bank": 19000, "t3_streak": 0, "surv": 0, "ults": 0}.items()},
+    **{f"{team}_named": False for team in TEAMS},
+}
 # Agent icons from valorant-api.com (unofficial community API); agent art (c) Riot Games.
 AGENT_ICON_DIR = Path(__file__).parent / "assets" / "agents"
 
@@ -151,12 +160,22 @@ def scoreboard(side_matters: bool) -> tuple[int, int, str]:
 
 # --- inputs ----------------------------------------------------------------------------
 
+def _keep_hidden_inputs() -> None:
+    """Streamlit forgets a widget's value once a run doesn't show it. Writing every value back at
+    the start of each run keeps the hidden ones, so switching models doesn't reset them."""
+    for key, default in INPUT_DEFAULTS.items():
+        st.session_state[key] = st.session_state.get(key, default)
+    for key in (f"{team}_agents" for team in TEAMS):  # the picker has its own starting lineup
+        if key in st.session_state:
+            st.session_state[key] = st.session_state[key]
+
+
 def _count_picker(label: str, top: int, key: str) -> int:
-    return st.segmented_control(label, list(range(top + 1)), default=0, required=True, key=key)
+    return st.segmented_control(label, list(range(top + 1)), required=True, key=key)
 
 
 def _credits(team: str, key: str) -> float:
-    bank = st.number_input(f"{TEAMS[team]} credits", 0, TEAM_CREDIT_CAP, 19000, 500, key=key, help=BUY_RULE)
+    bank = st.number_input(f"{TEAMS[team]} credits", 0, TEAM_CREDIT_CAP, step=500, key=key, help=BUY_RULE)
     st.caption(f"Enough for: **{classify_buy_type(bank)}**")
     return float(bank)
 
@@ -189,7 +208,7 @@ def _agent_picker(team: str) -> tuple[list[str] | None, list[str] | None, bool]:
 def tier2_inputs() -> dict:
     args = {}
     for team in TEAMS:
-        args[f"buy_{team}"] = st.segmented_control(f"{TEAMS[team]} buy", BUY_TYPES, default="Full buy",
+        args[f"buy_{team}"] = st.segmented_control(f"{TEAMS[team]} buy", BUY_TYPES,
                                                    required=True, key=f"buy_{team}")
     s1, s2 = st.columns(2)
     with s1:
@@ -252,6 +271,7 @@ def _show_prediction(pred: P.Prediction, n: int, seed: int) -> None:
 
 
 def game_state_tab() -> None:
+    _keep_hidden_inputs()
     left, right = st.columns([1.3, 1], gap="large")
     with left:
         tier = st.segmented_control("Model", list(TIER_LABELS), format_func=TIER_LABELS.get,
@@ -260,14 +280,14 @@ def game_state_tab() -> None:
         method = "exact"
         if tier < 3:
             method = st.segmented_control("Method", list(METHOD_LABELS), format_func=METHOD_LABELS.get,
-                                          default="exact", required=True, key="method")
+                                          required=True, key="method")
         n = seed = 0
         if tier == 3 or method != "exact":
             m1, m2 = st.columns([3, 1], vertical_alignment="bottom")
             with m1:
                 n = st.segmented_control("Monte Carlo playouts", list(PLAYOUTS), format_func=PLAYOUTS.get,
-                                         default=100_000, required=True, key="n")
-            seed = m2.number_input("Seed", 0, 10_000, 0, key="seed")
+                                         required=True, key="n")
+            seed = m2.number_input("Seed", 0, 10_000, key="seed")
         run_slot = st.container()
         st.divider()
 
@@ -282,11 +302,11 @@ def game_state_tab() -> None:
         pistol_next = played in (0, ROUNDS_PER_HALF)
         complete = True
         if tier == 1:
-            if st.checkbox("Use the fitted attacker round-win rate", True, key="auto_p"):
+            if st.checkbox("Use the fitted attacker round-win rate", key="auto_p"):
                 p_atk = None
                 st.caption(f"= {default_p_atk(map_name):.3f} for this map (even gear)")
             else:
-                p_atk = st.slider("Attacker round-win rate", 0.30, 0.70, 0.50, 0.005, key="p_atk")
+                p_atk = st.slider("Attacker round-win rate", 0.30, 0.70, step=0.005, key="p_atk")
             args = dict(a_started=a_started, p_atk=p_atk, map_name=map_name)
         elif tier == 2:
             if pistol_next:
@@ -306,6 +326,7 @@ def game_state_tab() -> None:
                 run_now = st.button("Run", type="primary", key="run", disabled=not complete, width="stretch")
 
     with right:
+        result_key = f"result_{tier}"  # one per model, so another model's answer is never shown as this one's
         signature = (tier, int(score_a), int(score_b), method, int(n), int(seed), repr(sorted(args.items(), key=str)))
         if run_now:
             try:
@@ -316,11 +337,11 @@ def game_state_tab() -> None:
                         pred = P.predict_tier2(score_a, score_b, method=method, n=n, seed=seed, **args)
                     else:
                         pred = P.predict_tier3(score_a, score_b, n=n, seed=seed, **args)
-                st.session_state["result"] = (signature, pred, n, seed)
+                st.session_state[result_key] = (signature, pred, n, seed)
             except InvalidStateError as err:
-                st.session_state.pop("result", None)
+                st.session_state.pop(result_key, None)
                 st.error(str(err))
-        saved = st.session_state.get("result")
+        saved = st.session_state.get(result_key)
         if saved is not None:
             sig, pred, n_used, seed_used = saved
             if sig != signature:
