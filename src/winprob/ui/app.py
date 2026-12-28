@@ -315,14 +315,24 @@ def game_state_tab() -> None:
 
 # --- match history ---------------------------------------------------------------------
 
+# Streamlit copies a cached value on every rerun, so these cache one match's rows, never the
+# whole multi-million-row file.
+
 @st.cache_data(show_spinner="Reading the rounds file...")
-def _load_rounds(path: str):
-    return load_rounds(path)
+def _match_rounds(path: str, match_id: str):
+    """(rounds, None), or (None, message) if the match can't be shown. The message is returned
+    because Streamlit doesn't cache exceptions: raising would re-read the file on every click."""
+    rounds = load_rounds(path)
+    try:
+        return load_match_rounds(rounds, match_id), None
+    except ValueError as err:
+        return None, str(err)
 
 
 @st.cache_data(show_spinner="Reading the (large) buys file...")
-def _load_buys(path: str):
-    return load_buys(path)
+def _match_buys(path: str, match_id: str):
+    buys = load_buys(path)
+    return buys[buys["match_id"] == match_id]
 
 
 def match_tab() -> None:
@@ -337,12 +347,15 @@ def match_tab() -> None:
         st.warning(f"{rounds_path} not found.")
         return
     try:
-        match = load_match_rounds(_load_rounds(rounds_path), match_id)
+        match, problem = _match_rounds(rounds_path, match_id)
+        if problem:
+            st.error(problem)
+            return
         series = win_probability_series(match)
         buys = None
         if use_buys:
             buys_path = str(RAW_DATA_DIR / "buys_combined.csv")
-            buys = _load_buys(buys_path) if Path(buys_path).exists() else None
+            buys = _match_buys(buys_path, match_id) if Path(buys_path).exists() else None
             if buys is None:
                 st.warning(f"{buys_path} not found, so buy types are left out.")
         steps = step_through(match, buys)
