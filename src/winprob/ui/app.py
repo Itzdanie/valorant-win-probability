@@ -18,6 +18,7 @@ import streamlit as st
 from winprob import predict as P
 from winprob.data.loading import RAW_DATA_DIR, load_buys, load_rounds
 from winprob.economy.buy_type import BUY_TYPES, classify_buy_type
+from winprob.next_round import NextRound
 from winprob.reporting.match import (
     load_match_rounds,
     step_through,
@@ -221,6 +222,16 @@ def tier3_inputs(a_started: str, map_name: str | None) -> tuple[dict, bool]:
 
 # --- results ---------------------------------------------------------------------------
 
+def _show_next_round(nr: NextRound) -> None:
+    st.markdown(f"**Round swing: {100 * nr.swing:+.2f} pp** (your map chance if you win this round vs. lose it)")
+    win, lose = st.columns(2)
+    win.metric("If you win this round", _pct(nr.p_if_win))
+    lose.metric("If you lose this round", _pct(nr.p_if_lose))
+    if nr.swing_ci:
+        lo, hi = nr.swing_ci
+        st.caption(f"95% confidence interval for the swing: {100 * lo:+.2f} to {100 * hi:+.2f} pp")
+
+
 def _show_prediction(pred: P.Prediction, n: int, seed: int) -> None:
     for est in pred.estimates:
         label = "Exact" if est.method == "exact" else f"Monte Carlo (N={n:,}, seed={seed})"
@@ -231,6 +242,8 @@ def _show_prediction(pred: P.Prediction, n: int, seed: int) -> None:
         b.metric("Enemy team", _pct(est.p_b))
         if est.ci:
             st.caption(f"95% confidence interval for your team: {_pct(est.ci[0])} to {_pct(est.ci[1])}")
+        if est.next_round is not None:
+            _show_next_round(est.next_round)
     if pred.difference is not None:
         st.metric("Monte Carlo minus exact", f"{100 * pred.difference:+.3f} percentage points")
     if pred.tier == 1:

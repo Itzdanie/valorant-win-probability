@@ -9,11 +9,12 @@ from dataclasses import dataclass
 import numpy as np
 
 from winprob import validation as v
+from winprob.next_round import NextRound
 from winprob.tier1.exact import solve_linear_system
 from winprob.tier1.lookup import exact_win_probability
 from winprob.tier1.monte_carlo import simulate_win_probability as tier1_mc
-from winprob.tier1.states import map_winner
-from winprob.tier2.exact import solve_tier2, win_probability_from_start
+from winprob.tier1.states import ROUNDS_PER_HALF, map_winner, round_win_prob_a, side_for_team_a
+from winprob.tier2.exact import next_round_values, solve_tier2, win_probability_from_start
 from winprob.tier2.monte_carlo import simulate_win_probability as tier2_mc
 from winprob.tier3 import simulate_win_probability as tier3_mc
 from winprob.tier3.regression_defaults import default_p_atk
@@ -24,11 +25,13 @@ _tier2_table_cache: dict | None = None
 @dataclass
 class Estimate:
     """One answer: ``method`` is ``"exact"`` or ``"monte_carlo"``; ``ci`` is
-    the 95% interval on team A's probability (Monte Carlo only)."""
+    the 95% interval on team A's probability (Monte Carlo only);
+    ``next_round`` is what the next round is worth (``None`` if the map is over)."""
 
     method: str
     p_a: float
     ci: tuple[float, float] | None = None
+    next_round: NextRound | None = None
 
     @property
     def p_b(self) -> float:
@@ -63,9 +66,22 @@ def _tier2_table() -> dict:
     return _tier2_table_cache
 
 
-def _mc(p_hat_ci: tuple[float, float, float]) -> Estimate:
-    p, lo, hi = p_hat_ci
-    return Estimate("monte_carlo", p, (lo, hi))
+def _mc(result: tuple[float, float, float, NextRound | None]) -> Estimate:
+    p, lo, hi, next_round = result
+    return Estimate("monte_carlo", p, (lo, hi), next_round)
+
+
+def _tier1_exact(score_a: int, score_b: int, p_atk: float, a_started: str) -> Estimate:
+    if map_winner(score_a, score_b) is not None:
+        return Estimate("exact", exact_win_probability(score_a, score_b, p_atk, a_started))
+    in_overtime = min(score_a, score_b) >= ROUNDS_PER_HALF  # closed form, no table needed
+    table = None if in_overtime else solve_linear_system(p_atk, a_started)
+    now, if_win, if_lose = (
+        exact_win_probability(a, b, p_atk, a_started, table)
+        for a, b in ((score_a, score_b), (score_a + 1, score_b), (score_a, score_b + 1))
+    )
+    p_round = round_win_prob_a(p_atk, side_for_team_a(score_a + score_b, a_started))
+    return Estimate("exact", now, next_round=NextRound(p_round, if_win, if_lose))
 
 
 def predict_tier1(
@@ -87,10 +103,10 @@ def predict_tier1(
 
     estimates = []
     if method in ("exact", "both"):
-        estimates.append(Estimate("exact", exact_win_probability(score_a, score_b, p_atk, a_started)))
+        estimates.append(_tier1_exact(score_a, score_b, p_atk, a_started))
     if method in ("mc", "both"):
         rng = np.random.default_rng(seed)
-        estimates.append(_mc(tier1_mc(p_atk, a_started, score_a, score_b, n, rng)))
+        estimates.append(_mc(tier1_mc(p_atk, a_started, score_a, score_b, n, rng, with_next_round=True)))
     return Prediction(1, estimates)
 
 
@@ -110,6 +126,7 @@ def predict_tier2(
 
     estimates = []
     if method in ("exact", "both"):
+        state = (score_a, score_b, buy_a, buy_b, streak_a, streak_b)
         decided = map_winner(score_a, score_b)
         if decided is not None:
             p = decided
@@ -118,11 +135,16 @@ def predict_tier2(
         elif (score_a, score_b) == (12, 12):
             p = 0.5  # overtime: equal fixed credits (see tier2.states.boundary_value)
         else:
-            p = _tier2_table()[(score_a, score_b, buy_a, buy_b, streak_a, streak_b)]
-        estimates.append(Estimate("exact", p))
+            p = _tier2_table()[state]
+        # decided maps and 12-12 don't read the table, so don't pay to solve it
+        needs_table = decided is None and (score_a, score_b) != (12, 12)
+        table = _tier2_table() if needs_table else {}
+        estimates.append(Estimate("exact", p, next_round=next_round_values(table, state)))
     if method in ("mc", "both"):
         rng = np.random.default_rng(seed)
-        estimates.append(_mc(tier2_mc(score_a, score_b, buy_a, buy_b, streak_a, streak_b, n, rng)))
+        estimates.append(_mc(tier2_mc(
+            score_a, score_b, buy_a, buy_b, streak_a, streak_b, n, rng, with_next_round=True,
+        )))
     return Prediction(2, estimates)
 
 
@@ -169,6 +191,7 @@ def predict_tier3(
         a_started=a_started, map_name=map_name,
         agents_a=agents_a, agents_b=agents_b, ready_a=ready_a, ready_b=ready_b,
         economy_and_ults_affect_outcome=economy_and_ults_affect_outcome, p_atk=p_atk,
+        with_next_round=True,
     )
     return Prediction(3, [_mc(result)])
 
