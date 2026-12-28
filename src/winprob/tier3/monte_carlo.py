@@ -25,6 +25,7 @@ import numpy as np
 
 from winprob.economy.constants import TEAM_OVERTIME_ROUND_CREDITS, TEAM_PISTOL_ROUND_CREDITS
 from winprob.tier1.overtime import ENDLESS_OVERTIME
+from winprob.numerics.confidence import wilson_interval
 from winprob.tier1.states import ROUNDS_PER_HALF, WIN_SCORE, Side, map_winner
 from winprob.tier3.buy_defaults import BUY_HABITS, LOADOUT_CURVE
 from winprob.tier3.economy_sim import (
@@ -42,7 +43,6 @@ from winprob.tier3.regression_defaults import (
 )
 from winprob.tier3.ult_model import SLOTS, initial_ready, slot_params, step_ults
 
-Z_95 = 1.959963984540054
 _HABITS = np.array(BUY_HABITS, dtype=float)
 _CURVE = np.array(LOADOUT_CURVE)
 
@@ -272,7 +272,5 @@ def simulate_win_probability(
         active[decided_idx] = False
 
     p_hat = float(a_wins.mean())
-    se = float(np.sqrt(p_hat * (1.0 - p_hat) / n))
-    ci_low = max(0.0, p_hat - Z_95 * se)
-    ci_high = min(1.0, p_hat + Z_95 * se)
+    ci_low, ci_high = wilson_interval(p_hat, n)
     return p_hat, ci_low, ci_high

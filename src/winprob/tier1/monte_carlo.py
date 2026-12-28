@@ -12,9 +12,8 @@ from __future__ import annotations
 import numpy as np
 
 from winprob.tier1.overtime import ENDLESS_OVERTIME
+from winprob.numerics.confidence import wilson_interval
 from winprob.tier1.states import ROUNDS_PER_HALF, Side, WIN_SCORE, map_winner
-
-Z_95 = 1.959963984540054  # two-sided 95% normal quantile
 
 
 def _round_win_prob_a(total_rounds_played: np.ndarray, p_half1_a: float, p_half2_a: float) -> np.ndarray:
@@ -44,7 +43,7 @@ def simulate_win_probability(
 ) -> tuple[float, float, float]:
     """Estimate P(team A wins the map) from (score_a, score_b) over ``n``
     simulated playouts. Returns ``(p_hat, ci_low, ci_high)`` for a 95%
-    normal-approximation confidence interval.
+    Wilson score confidence interval.
     """
     winner = map_winner(score_a, score_b)
     if winner is not None:
@@ -80,7 +79,5 @@ def simulate_win_probability(
         active[decided_idx] = False
 
     p_hat = float(a_wins.mean())
-    se = float(np.sqrt(p_hat * (1.0 - p_hat) / n))
-    ci_low = max(0.0, p_hat - Z_95 * se)
-    ci_high = min(1.0, p_hat + Z_95 * se)
+    ci_low, ci_high = wilson_interval(p_hat, n)
     return p_hat, ci_low, ci_high
