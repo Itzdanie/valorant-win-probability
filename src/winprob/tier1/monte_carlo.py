@@ -46,7 +46,6 @@ def simulate_win_probability(
     """Estimate P(team A wins the map) from (score_a, score_b) over ``n``
     simulated playouts. Returns ``(p_hat, ci_low, ci_high)`` for a 95%
     Wilson score confidence interval.
-    normal-approximation confidence interval.
 
     With ``with_next_round=True`` a fourth value is returned: the same playouts
     split by who won their first round (see :mod:`winprob.next_round`), or
