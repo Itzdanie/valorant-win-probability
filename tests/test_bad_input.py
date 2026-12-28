@@ -106,13 +106,22 @@ def test_a_stalled_secant_solve_points_to_bisection(capsys):
         (["--max-n", "0"], "--max-n must be over 100"),
         (["--max-n", "100"], "--max-n must be over 100"),
         (["--score", "13-5"], "already over"),
-        (["--score", "13-13"], "up to the 12-12 overtime entry"),
+        (["--score", "14-12"], "already over"),
     ],
 )
 def test_converge_explains_settings_it_cannot_study(capsys, tmp_path, args, message):
     out = tmp_path / "c.png"
     assert message in rejected(capsys, "converge", "--trials", "2", "--max-n", "300", "--out", str(out), *args)
     assert not out.exists()
+
+
+def test_solve_and_converge_answer_in_overtime(capsys, tmp_path):
+    assert main(["solve", "--score", "13-12", "--target", "0.6"]) == 0
+    out = capsys.readouterr().out
+    assert "rate of 0.800000" in out and "at that rate = 0.600000" in out
+    argv = ["converge", "--score", "13-12", "--p-atk", "0.5", "--trials", "2", "--max-n", "300"]
+    assert main([*argv, "--out", str(tmp_path / "c.png")]) == 0
+    assert "Exact answer: 0.750000" in capsys.readouterr().out
 
 
 # --- CSV files --------------------------------------------------------------------
