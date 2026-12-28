@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from winprob.next_round import split_playouts
 from winprob.tier1.states import ROUNDS_PER_HALF, Side, WIN_SCORE, map_winner
 
 Z_95 = 1.959963984540054  # two-sided 95% normal quantile
@@ -40,14 +41,19 @@ def simulate_win_probability(
     score_b: int,
     n: int,
     rng: np.random.Generator,
-) -> tuple[float, float, float]:
+    with_next_round: bool = False,
+) -> tuple:
     """Estimate P(team A wins the map) from (score_a, score_b) over ``n``
     simulated playouts. Returns ``(p_hat, ci_low, ci_high)`` for a 95%
     normal-approximation confidence interval.
+
+    With ``with_next_round=True`` a fourth value is returned: the same playouts
+    split by who won their first round (see :mod:`winprob.next_round`), or
+    ``None`` if the map is over or every playout's first round went the same way.
     """
     winner = map_winner(score_a, score_b)
     if winner is not None:
-        return winner, winner, winner
+        return (winner, winner, winner, None) if with_next_round else (winner, winner, winner)
 
     p_half1_a = p_atk if a_started == "atk" else 1.0 - p_atk
     p_half2_a = 1.0 - p_half1_a
@@ -56,6 +62,7 @@ def simulate_win_probability(
     sb = np.full(n, score_b, dtype=np.int64)
     a_wins = np.zeros(n, dtype=bool)
     active = np.ones(n, dtype=bool)
+    a_won_next = None  # who won each playout's first round
 
     while active.any():
         idx = np.flatnonzero(active)
@@ -63,6 +70,8 @@ def simulate_win_probability(
         p_round = _round_win_prob_a(total, p_half1_a, p_half2_a)
 
         wins_round = rng.random(idx.size) < p_round
+        if a_won_next is None:  # first pass: every playout is active
+            a_won_next = wins_round
         sa[idx] += wins_round
         sb[idx] += ~wins_round
 
@@ -80,4 +89,6 @@ def simulate_win_probability(
     se = float(np.sqrt(p_hat * (1.0 - p_hat) / n))
     ci_low = max(0.0, p_hat - Z_95 * se)
     ci_high = min(1.0, p_hat + Z_95 * se)
+    if with_next_round:
+        return p_hat, ci_low, ci_high, split_playouts(a_wins, a_won_next)
     return p_hat, ci_low, ci_high
