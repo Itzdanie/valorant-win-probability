@@ -16,6 +16,7 @@ import base64
 import streamlit as st
 
 from winprob import predict as P
+from winprob.data.integrity import require_columns
 from winprob.data.loading import RAW_DATA_DIR, load_buys, load_rounds
 from winprob.economy.buy_type import BUY_TYPES, classify_buy_type
 from winprob.next_round import NextRound
@@ -362,17 +363,27 @@ def _file_signature(path: str) -> tuple[int, int] | None:
     return stat.st_mtime_ns, stat.st_size
 
 
-# ``signature`` is only there to be part of the cache key, so a CSV replaced at the
-# same path is read again. Don't give it a leading underscore: Streamlit leaves such
-# arguments out of the key. One entry each, so replaced (large) files aren't kept.
-@st.cache_data(show_spinner="Reading the rounds file...", max_entries=1)
-def _load_rounds(path: str, signature: tuple[int, int]):
-    return load_rounds(path)
+# Streamlit copies a cached value on every rerun, so these cache one match's rows, never the
+# whole multi-million-row file. ``signature`` is only there to be part of the cache key, so a
+# CSV replaced at the same path is read again. Don't give it a leading underscore: Streamlit
+# leaves such arguments out of the key.
+
+@st.cache_data(show_spinner="Reading the rounds file...")
+def _match_rounds(path: str, match_id: str, signature: tuple[int, int]):
+    """(rounds, None), or (None, message) if the match can't be shown. The message is returned
+    because Streamlit doesn't cache exceptions: raising would re-read the file on every click."""
+    rounds = load_rounds(path)
+    try:
+        return load_match_rounds(rounds, match_id), None
+    except ValueError as err:
+        return None, str(err)
 
 
-@st.cache_data(show_spinner="Reading the (large) buys file...", max_entries=1)
-def _load_buys(path: str, signature: tuple[int, int]):
-    return load_buys(path)
+@st.cache_data(show_spinner="Reading the (large) buys file...")
+def _match_buys(path: str, match_id: str, signature: tuple[int, int]):
+    buys = load_buys(path)
+    require_columns(buys, {"match_id"}, "buys")
+    return buys[buys["match_id"] == match_id]
 
 
 def match_tab() -> None:
@@ -388,13 +399,16 @@ def match_tab() -> None:
         st.warning(f"{rounds_path} not found.")
         return
     try:
-        match = load_match_rounds(_load_rounds(rounds_path, rounds_signature), match_id)
+        match, problem = _match_rounds(rounds_path, match_id, rounds_signature)
+        if problem:
+            st.error(problem)
+            return
         series = win_probability_series(match)
         buys = None
         if use_buys:
             buys_path = str(RAW_DATA_DIR / "buys_combined.csv")
             buys_signature = _file_signature(buys_path)
-            buys = _load_buys(buys_path, buys_signature) if buys_signature is not None else None
+            buys = _match_buys(buys_path, match_id, buys_signature) if buys_signature is not None else None
             if buys is None:
                 st.warning(f"{buys_path} not found, so buy types are left out.")
         steps = step_through(match, buys)

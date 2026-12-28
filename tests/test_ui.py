@@ -3,6 +3,7 @@ a thin layer over winprob.predict, so these check wiring and error display,
 not the modeling (covered by the other test files)."""
 
 import os
+import functools
 from pathlib import Path
 
 import pandas as pd
@@ -391,6 +392,8 @@ def test_match_tab_warns_when_a_missing_winner_cuts_the_match_short(tmp_path):
     [warning] = at.warning
     assert "Round 3 has no recorded winner" in warning.value
     assert "2 rounds shown, 3 dropped" in warning.value
+    at.button(key="plus_a").click().run()  # still there when the match comes from the cache
+    assert [w.value for w in at.warning] == [warning.value]
 
 
 def _write_buys(path: Path, gun: str) -> None:
@@ -465,6 +468,122 @@ def test_match_tab_warns_about_missing_csvs_and_picks_them_up_once_they_appear(t
     at.run()
     assert not at.exception and not at.error and not at.warning
     assert at.dataframe[0].value["buy_a"][1] == "Semi-buy"
+
+
+def _write_raw_data(folder: Path, monkeypatch) -> dict[str, int]:
+    """Rounds and Buys files holding matches m1 to m7, used as the app's data
+    folder. Returns a live count of how often each file is read."""
+    from winprob.data import loading
+
+    _write_match(folder / "rounds_combined.csv")
+    m1 = pd.read_csv(folder / "rounds_combined.csv")
+    ids = [f"m{i}" for i in range(7, 0, -1)]
+    pd.concat([m1.assign(match_id=i) for i in ids]).to_csv(folder / "rounds_combined.csv", index=False)
+    pd.DataFrame(
+        [
+            # Alpha is on rifles in m1 only, so another match's buys would show up as a wrong buy type
+            {"match_id": i, "date": "2026-01-01", "round": rnd, "team": team, "player": f"{team}{n}",
+             "gun": "vandal" if (i, team) == ("m1", "Alpha") else "classic",
+             "armor": "heavy" if (i, team) == ("m1", "Alpha") else None}
+            for i in ids for rnd in range(1, 5) for team in ("Alpha", "Beta") for n in range(5)
+        ]
+    ).to_csv(folder / "buys_combined.csv", index=False)
+
+    reads = {"load_rounds": 0, "load_buys": 0}
+
+    def counted(name):
+        load = getattr(loading, name)
+
+        def wrapper(path):
+            reads[name] += 1
+            return load(path)
+
+        return wrapper
+
+    for name in reads:
+        monkeypatch.setattr(loading, name, counted(name))
+    monkeypatch.setattr(loading, "RAW_DATA_DIR", folder)
+    return reads
+
+
+@pytest.fixture
+def cached_frames(monkeypatch):
+    """Every DataFrame the app hands to st.cache_data to keep."""
+    import streamlit as st
+
+    frames = []
+    cache_data = st.cache_data
+
+    def recording_cache_data(**options):
+        def decorate(func):
+            @functools.wraps(func)
+            def recorded(*args, **kwargs):
+                out = func(*args, **kwargs)
+                frames.extend(v for v in (out if isinstance(out, tuple) else (out,)) if isinstance(v, pd.DataFrame))
+                return out
+
+            return cache_data(**options)(recorded)
+
+        return decorate
+
+    monkeypatch.setattr(st, "cache_data", recording_cache_data)
+    return frames
+
+
+def test_match_tab_caches_only_the_open_matchs_rounds_and_buys(tmp_path, monkeypatch, cached_frames):
+    reads = _write_raw_data(tmp_path, monkeypatch)
+    at = fresh()
+    at.text_input(key="match_id").set_value("m1").run()
+    at.checkbox(key="use_buys").set_value(True).run()
+    assert not at.exception and not at.error and not at.warning
+    assert [(set(f["match_id"]), len(f)) for f in cached_frames] == [({"m1"}, 4), ({"m1"}, 40)]
+    steps = at.dataframe[0].value
+    assert list(steps["buy_a"]) == ["Full buy"] * 4 and list(steps["buy_b"]) == ["Eco"] * 4
+
+    at.button(key="plus_a").click().run()  # a click elsewhere doesn't read the files again
+    assert reads == {"load_rounds": 1, "load_buys": 1}
+
+    at.text_input(key="match_id").set_value("m2").run()  # another match gets its own rows
+    assert list(at.dataframe[0].value["buy_a"]) == ["Eco"] * 4
+    assert [set(f["match_id"]) for f in cached_frames[2:]] == [{"m2"}, {"m2"}]
+
+
+def test_unknown_match_id_lists_the_first_ids_without_caching_or_rereading_the_file(
+    tmp_path, monkeypatch, cached_frames
+):
+    reads = _write_raw_data(tmp_path, monkeypatch)
+    at = fresh()
+    at.text_input(key="match_id").set_value("nope").run()
+    at.button(key="plus_a").click().run()
+    assert [e.value for e in at.error] == [
+        "match_id 'nope' isn't in the rounds file (first few: ['m1', 'm2', 'm3', 'm4', 'm5'])"
+    ]
+    assert cached_frames == []
+    assert reads == {"load_rounds": 1, "load_buys": 0}
+
+
+def test_missing_buys_file_warns_and_still_shows_the_match(tmp_path, monkeypatch):
+    _write_raw_data(tmp_path, monkeypatch)
+    (tmp_path / "buys_combined.csv").unlink()
+    at = fresh()
+    at.text_input(key="match_id").set_value("m1").run()
+    at.checkbox(key="use_buys").set_value(True).run()
+    assert not at.exception and not at.error
+    assert [w.value for w in at.warning] == [
+        f"{tmp_path / 'buys_combined.csv'} not found, so buy types are left out."
+    ]
+    assert list(at.dataframe[0].value["buy_a"]) == ["-"] * 4
+
+
+def test_a_buys_file_without_match_ids_is_explained(tmp_path, monkeypatch):
+    _write_raw_data(tmp_path, monkeypatch)
+    buys_csv = tmp_path / "buys_combined.csv"
+    pd.read_csv(buys_csv).drop(columns="match_id").to_csv(buys_csv, index=False)
+    at = fresh()
+    at.text_input(key="match_id").set_value("m1").run()
+    at.checkbox(key="use_buys").set_value(True).run()
+    assert not at.exception
+    assert [e.value for e in at.error] == ["the buys file is missing columns: ['match_id']"]
 
 
 def test_ui_command_launches_streamlit_on_the_app_file(monkeypatch):
