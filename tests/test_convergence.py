@@ -15,7 +15,7 @@ def test_log_log_slope_recovers_a_known_exponent():
 
 @pytest.mark.parametrize(
     "p_atk,a_started,score_a,score_b",
-    [(0.55, "atk", 5, 8), (0.4, "def", 9, 6), (0.5, "atk", 7, 7)],
+    [(0.55, "atk", 5, 8), (0.4, "def", 9, 6), (0.5, "atk", 7, 7), (0.55, "atk", 13, 12), (0.55, "atk", 13, 14)],
 )
 def test_mc_convergence_slope_is_close_to_one_over_sqrt_n(p_atk, a_started, score_a, score_b):
     # Requirement 6: averaged over 10 trials, N from 1e2 to 1e5, the

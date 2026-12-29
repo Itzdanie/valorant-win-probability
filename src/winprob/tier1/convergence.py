@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 
 from winprob.numerics.convergence import log_log_slope
-from winprob.tier1.exact import solve_linear_system
+from winprob.tier1.lookup import exact_win_probability
 from winprob.tier1.monte_carlo import simulate_win_probability
 from winprob.tier1.states import Side
 
@@ -28,12 +28,12 @@ def convergence_study(
 ) -> dict:
     """Run the Monte Carlo simulator at each sample size in ``ns``,
     ``n_trials`` independent times per size, and measure the mean absolute
-    error against the exact answer from :func:`solve_linear_system`.
+    error against the exact answer from :func:`exact_win_probability`.
     """
     if rng is None:
         rng = np.random.default_rng(0)
 
-    exact = solve_linear_system(p_atk, a_started)[(score_a, score_b)]
+    exact = exact_win_probability(score_a, score_b, p_atk, a_started)
 
     mean_errors = np.empty(len(ns))
     for i, n in enumerate(ns):

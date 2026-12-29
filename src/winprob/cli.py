@@ -20,12 +20,12 @@ import numpy as np
 
 from winprob import predict as P
 from winprob.tier1.convergence import DEFAULT_NS, convergence_study, plot_convergence
-from winprob.tier1.exact import solve_linear_system
+from winprob.tier1.lookup import exact_win_probability
 from winprob.tier1.root_finding import (
     required_round_win_rate_bisection,
     required_round_win_rate_secant,
 )
-from winprob.tier1.states import ROUNDS_PER_HALF, map_winner
+from winprob.tier1.states import map_winner
 from winprob.tier3.regression_defaults import default_p_atk
 from winprob.validation import (
     InvalidStateError,
@@ -118,7 +118,7 @@ def _cmd_solve(args) -> int:
         raise InvalidStateError(f"--target must be strictly between 0 and 1, got {args.target}")
     solver = required_round_win_rate_bisection if args.method == "bisection" else required_round_win_rate_secant
     q = solver(score_a, score_b, args.a_started, args.target)
-    check = solve_linear_system(q, args.a_started)[(score_a, score_b)]
+    check = exact_win_probability(score_a, score_b, q, args.a_started)
     print(f"From {score_a}-{score_b} (team A started on {args.a_started}), team A needs an attacker round-win")
     print(f"rate of {q:.6f} to have a {args.target:.0%} chance of winning the map ({args.method}).")
     print(f"Check: exact win probability at that rate = {check:.6f}")
@@ -131,8 +131,6 @@ def _cmd_converge(args) -> int:
     validate_tier1_state(score_a, score_b, args.a_started, p_atk)
     if map_winner(score_a, score_b) is not None:
         raise InvalidStateError(f"the map is already over at {score_a}-{score_b}, so there is nothing to simulate")
-    if min(score_a, score_b) > ROUNDS_PER_HALF:
-        raise InvalidStateError(f"converge covers scores up to the 12-12 overtime entry, got {score_a}-{score_b}")
     if args.trials < 1:
         raise InvalidStateError(f"--trials must be at least 1, got {args.trials}")
     if args.max_n <= DEFAULT_NS[0]:

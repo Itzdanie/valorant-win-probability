@@ -60,6 +60,23 @@ def test_degenerate_states_have_no_unique_rate(state):
         required_round_win_rate_secant(*state, "atk")
 
 
+@pytest.mark.parametrize("solver", [required_round_win_rate_bisection, required_round_win_rate_secant])
+@pytest.mark.parametrize(
+    "state,a_started,target,expected",
+    [
+        # Overtime is win by two. A starting on attack defends round 26, so with attacker rate q
+        # P(A wins) is (1 - q) + q / 2 one round ahead and (1 - q) / 2 one round behind.
+        ((13, 12), "atk", 0.6, 0.8),
+        ((12, 13), "atk", 0.2, 0.6),
+        ((14, 13), "atk", 0.6, 0.8),
+        # Starting on defense, A attacks round 26: q + (1 - q) / 2.
+        ((13, 12), "def", 0.6, 0.2),
+    ],
+)
+def test_one_round_ahead_or_behind_in_overtime_is_not_over(solver, state, a_started, target, expected):
+    assert solver(*state, a_started, target=target) == pytest.approx(expected, abs=1e-6)
+
+
 @pytest.mark.parametrize("state", [(13, 13), (14, 3), (-1, 5)])
 def test_invalid_states_are_rejected(state):
     with pytest.raises(ValueError):

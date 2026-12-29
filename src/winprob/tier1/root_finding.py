@@ -6,22 +6,18 @@ bisection and by the secant method.
 from __future__ import annotations
 
 from winprob.numerics.root_finding import bisection, secant
-from winprob.tier1.exact import solve_linear_system
+from winprob.tier1.lookup import exact_win_probability
 from winprob.tier1.states import WIN_SCORE, Side
 
 _EPS = 1e-6  # keep q inside the open interval (0, 1): p=0 or 1 is a degenerate round
 
 
 def _validate_state(score_a: int, score_b: int) -> None:
-    if not (0 <= score_a <= WIN_SCORE and 0 <= score_b <= WIN_SCORE):
+    lo, hi = min(score_a, score_b), max(score_a, score_b)
+    if lo < 0 or (hi > WIN_SCORE and lo < WIN_SCORE - 1):
         raise ValueError(
-            f"({score_a}, {score_b}) is out of range for Tier 1: scores must be 0-{WIN_SCORE}"
-        )
-    if score_a == WIN_SCORE and score_b == WIN_SCORE:
-        raise ValueError(
-            f"({score_a}, {score_b}) is a real overtime tie (reachable when the first OT "
-            f"pair splits), but solve_linear_system's table stops at the "
-            f"{WIN_SCORE - 1}-{WIN_SCORE - 1} overtime entry and doesn't cover deeper ties"
+            f"({score_a}, {score_b}) can't occur: scores are 0-{WIN_SCORE}, and only go "
+            f"higher in overtime, once both teams have {WIN_SCORE - 1}"
         )
 
 
@@ -29,7 +25,7 @@ def _objective(score_a: int, score_b: int, a_started: Side, target: float):
     _validate_state(score_a, score_b)
 
     def g(q: float) -> float:
-        return solve_linear_system(q, a_started)[(score_a, score_b)] - target
+        return exact_win_probability(score_a, score_b, q, a_started) - target
 
     lo, hi = g(_EPS), g(1.0 - _EPS)
     if abs(lo - hi) < 1e-9:
